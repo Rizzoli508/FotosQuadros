@@ -2,7 +2,7 @@ services:
   - type: web
     name: revivafotos
     runtime: node
-    plan: starter
+    plan: free
     rootDir: fotos-animadas
     buildCommand: npm install && npm run build
     startCommand: npm start
