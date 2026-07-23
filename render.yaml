@@ -1,5 +1,32 @@
 services:
   - type: web
+    name: revivafotos
+    runtime: node
+    plan: starter
+    rootDir: fotos-animadas
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PUBLIC_BASE_URL
+        value: https://revivafotos.onrender.com
+      - key: APPMAX_TOKEN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: ZAPI_INSTANCE_ID
+        sync: false
+      - key: ZAPI_TOKEN
+        sync: false
+      - key: ZAPI_CLIENT_TOKEN
+        sync: false
+      - key: KLING_API_KEY
+        sync: false
+
+  - type: web
     name: fotosquadros
     runtime: node
     plan: starter

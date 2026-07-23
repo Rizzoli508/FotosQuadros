@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-cream text-forest antialiased;
+    font-family: "Inter", system-ui, sans-serif;
+  }
+  h1, h2, h3, .font-display {
+    font-family: "DM Serif Display", serif;
+  }
+}
+
+@keyframes review-swap {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-review-swap {
+  animation: review-swap 0.4s ease-out;
+}
+
+/* Carrossel que se move sozinho (marquee infinito) */
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation: marquee 70s linear infinite;
+}
