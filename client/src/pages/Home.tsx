@@ -138,13 +138,13 @@ const CATEGORIES = [
     ],
   },
   {
-    title: '1 Pessoa + Pet',
+    title: 'Com Pet',
     slots: 2,
     roles: ['Pessoa', 'Pet'],
     molds: [
       { id: 'pet_1', label: 'Vocês Dois',      headlineLabel: 'Vocês Dois',      image: petImg1, intimoImage: petImg1, colorImage: petImg1Color },
-      { id: 'pet_2', label: 'Amor Peludo',     headlineLabel: 'Esse Amor Peludo', image: petImg2, intimoImage: petImg2, colorImage: petImg2Color },
-      { id: 'pet_3', label: 'Família Completa', headlineLabel: 'Toda a Família',  image: petImg3, intimoImage: petImg3, colorImage: petImg3Color },
+      { id: 'pet_2', label: 'Amor Peludo',     headlineLabel: 'Esse Amor Peludo', image: petImg2, intimoImage: petImg2, colorImage: petImg2Color, roles: ['Pessoa 1', 'Pessoa 2', 'Pet'] },
+      { id: 'pet_3', label: 'Família Completa', headlineLabel: 'Toda a Família',  image: petImg3, intimoImage: petImg3, colorImage: petImg3Color, roles: ['Pessoa 1', 'Pessoa 2', 'Pessoa 3', 'Pet'] },
     ],
   },
 ];
@@ -514,7 +514,8 @@ export default function Home() {
     const id = getUrlMoldId();
     if (!id) return [];
     const cat = CATEGORIES.find(c => c.molds.some(m => m.id === id));
-    return cat ? cat.roles.map(r => ({ role: r, file: null, preview: null })) : [];
+    const roles: string[] = cat ? ((cat.molds.find(m => m.id === id) as any)?.roles ?? cat.roles) : [];
+    return roles.map(r => ({ role: r, file: null, preview: null }));
   });
   const [finish, setFinish] = useState<'bw' | 'color'>('color');
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
@@ -1040,11 +1041,12 @@ export default function Home() {
   };
 
   const openMold = openStyleId
-    ? CATEGORIES.flatMap(c => c.molds.map(m => ({ ...m, categoryTitle: c.title, slots: c.slots, roles: c.roles }))).find(m => m.id === openStyleId) || null
+    ? CATEGORIES.flatMap(c => c.molds.map(m => ({ ...m, categoryTitle: c.title, slots: ((m as any).roles ?? c.roles).length, roles: (m as any).roles ?? c.roles }))).find(m => m.id === openStyleId) || null
     : null;
 
   const handleOpenStyle = (moldId: string, category: typeof CATEGORIES[number]) => {
-    setFaceSlots(category.roles.map(role => ({ role, file: null, preview: null })));
+    const roles: string[] = (category.molds.find(m => m.id === moldId) as any)?.roles ?? category.roles;
+    setFaceSlots(roles.map(role => ({ role, file: null, preview: null })));
     setOpenStyleId(moldId);
     const intimoIds = ['2p_2i','2p_3i','2p_4i','2p_5i','2p_6i','mae_2','mae_4'];
     setSelectedSubStyle(intimoIds.includes(moldId) ? 'intimo' : 'classico');
