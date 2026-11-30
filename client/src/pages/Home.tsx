@@ -1,11 +1,22 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useScroll, useTransform } from 'framer-motion';
 import { useLocation } from 'wouter';
-import { Camera, Check, ChevronDown, Star, X, Plus, User, ChevronRight, Download, MessageCircle, RotateCcw, Truck, Package, Lock, ShieldCheck, CheckCircle } from 'lucide-react';
+import { Camera, Check, ChevronDown, Star, X, Plus, User, ChevronRight, Download, MessageCircle, RotateCcw, Truck, Package, Lock, ShieldCheck, CheckCircle, Clock } from 'lucide-react';
 import { useCreateOrder } from '@/hooks/use-orders';
 import { cn } from '@/lib/utils';
 import { useDropzone } from 'react-dropzone';
 import reviewMaeFilhaImg from '@assets/review_maefilha.jpg';
+import visaLogo from '@assets/visa.svg';
+import mastercardLogo from '@assets/mastercard.svg';
+import ex1 from '@assets/retravium_ex1.jpg';
+import ex2 from '@assets/retravium_ex2.jpg';
+import ex3 from '@assets/retravium_ex3.jpg';
+import ex4 from '@assets/retravium_ex4.jpg';
+import ex5 from '@assets/retravium_ex5.jpg';
+import ex6 from '@assets/retravium_ex6.jpg';
+import rev1 from '@assets/retravium_rev1.jpg';
+import rev2 from '@assets/retravium_rev2.jpg';
+import rev3 from '@assets/retravium_rev3.jpg';
 import reviewFilhaPaiImg from '@assets/filhapaireview.jpg';
 import reviewFamilia3Img from '@assets/review3quadro.jpg';
 import reviewDogImg from '@assets/quadrodogreview.jpg';
@@ -136,6 +147,36 @@ const CATEGORIES = [
     ],
   },
 ];
+
+// Cupons que chegam por link do WhatsApp (#criar?promo=… ou #retomar?…&promo=…).
+// Os preços valem também no servidor (VALID_PRICES / creditsFor em server/routes.ts).
+const COUPONS: Record<string, { label: string; prices: Record<number, number> }> = {
+  RETRA30: { label: '30% OFF', prices: { 1: 20, 3: 27, 6: 55 } }, // fotos futuras (pós-venda)
+  VOLTA20: { label: '20% OFF', prices: { 1: 23, 3: 31, 6: 63 } }, // retomada do Pix expirado
+};
+function getPromoFromHash(): string | null {
+  const q = new URLSearchParams((window.location.hash.split('?')[1] || ''));
+  const code = (q.get('promo') || '').toUpperCase();
+  return COUPONS[code] ? code : null;
+}
+
+// IDs de exibição → molde real da API + subestilo
+const MOLD_API_MAP: Record<string, { moldId: string; subStyle: string }> = {
+  'mae_1': { moldId: '2p_3', subStyle: 'classico' },
+  'mae_2': { moldId: '2p_3', subStyle: 'intimo' },
+  'mae_3': { moldId: '2p_5', subStyle: 'classico' },
+  'mae_4': { moldId: '2p_5', subStyle: 'intimo' },
+  '2p_2c': { moldId: '2p_2', subStyle: 'classico' },
+  '2p_2i': { moldId: '2p_2', subStyle: 'intimo' },
+  '2p_3c': { moldId: '2p_3', subStyle: 'classico' },
+  '2p_3i': { moldId: '2p_3', subStyle: 'intimo' },
+  '2p_4c': { moldId: '2p_4', subStyle: 'classico' },
+  '2p_4i': { moldId: '2p_4', subStyle: 'intimo' },
+  '2p_5c': { moldId: '2p_5', subStyle: 'classico' },
+  '2p_5i': { moldId: '2p_5', subStyle: 'intimo' },
+  '2p_6c': { moldId: '2p_6', subStyle: 'classico' },
+  '2p_6i': { moldId: '2p_6', subStyle: 'intimo' },
+};
 
 interface FaceSlot {
   role: string;
@@ -363,6 +404,35 @@ function CategorySection({ category, onOpenStyle }: { category: CategoryType; on
   );
 }
 
+// Pacotes de retratos digitais oferecidos no checkout.
+// `description` é o nome que vai para a AppMax/planilha — manter estável.
+type PackId = 1 | 3 | 6;
+const PACKS: { id: PackId; credits: number; name: string; description: string; price: number; anchor: number; perUnit: string; badge?: string }[] = [
+  { id: 1, credits: 1, name: '1 Retrato', description: 'Retrato Digital HD retravium', price: 29, anchor: 49, perUnit: 'R$ 29 por retrato' },
+  { id: 3, credits: 3, name: '3 Retratos', description: 'Pack Família — 3 Retratos HD retravium', price: 39, anchor: 87, perUnit: 'R$ 13 por retrato', badge: 'Mais Popular' },
+  { id: 6, credits: 6, name: '6 Retratos', description: 'Pack Memórias — 6 Retratos HD retravium', price: 79, anchor: 174, perUnit: 'R$ 13,17 por retrato', badge: 'Melhor Valor' },
+];
+
+// Página final — carrossel de exemplos e depoimentos (mesmo formato do RevivaFotos).
+// Troque cada `null` por um import de imagem (ex.: import ex1 from '@assets/exemplo1.jpg').
+const FINAL_SHOWCASE: (string | null)[] = [ex1, ex2, ex3, ex4, ex5, ex6];
+
+// Tema Black Friday na faixa de urgência e no selo do botão fixo da página final.
+// Depois da campanha, troque para false que volta para "Seu desconto de X% expira em".
+const BLACK_FRIDAY = true;
+
+// ⚠️ TESTE DE PAGAMENTO: o checkout cobra R$ 1,00 em qualquer pacote (a página continua mostrando
+// os preços normais) — mas SÓ no localhost e no endereço de teste do Railway (*.up.railway.app).
+// No domínio real (retravium.com) o valor é sempre o do pacote, sem precisar lembrar de desligar.
+const TEST_PAYMENT_1_REAL =
+  import.meta.env.DEV ||
+  (typeof window !== 'undefined' && /(^localhost$|^127\.0\.0\.1$|\.up\.railway\.app$)/.test(window.location.hostname));
+const FINAL_REVIEWS: { name: string; city: string; text: string; photo: string | null }[] = [
+  { name: 'Maya J.', city: 'São Paulo, SP', text: 'É absolutamente incrível! Eu nunca esperei que ficasse tão bonito. Parece um retrato de estúdio de verdade!', photo: rev1 },
+  { name: 'Sofia B.', city: 'Rio de Janeiro, RJ', text: 'Fiz um retrato com a foto da minha avó que já faleceu. Ver nós duas juntas assim me emocionou demais.', photo: rev2 },
+  { name: 'David K.', city: 'Salvador, BA', text: 'Fiz o retrato da família inteira e ficou perfeito. Já estou ansioso para criar mais!', photo: rev3 },
+];
+
 export default function Home() {
   const [, navigate] = useLocation();
   const [openStyleId, setOpenStyleId] = useState<string | null>(() => getUrlMoldId());
@@ -393,14 +463,20 @@ export default function Home() {
   const [finish, setFinish] = useState<'bw' | 'color'>('color');
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(20 * 60);
-  const [fineArtSize, setFineArtSize] = useState('A4 (20×30 cm)');
-  const [canvasSize, setCanvasSize] = useState('A4 (20×30 cm)');
-  const [canvasFrame, setCanvasFrame] = useState('Preta de madeira');
+  const [previewReady, setPreviewReady] = useState(false);
+  const [showResultScreen, setShowResultScreen] = useState(false);
+  // true só durante uma geração REAL (chamada de verdade à IA, pós-pagamento)
+  const [isRealGeneration, setIsRealGeneration] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(15 * 60);
 
-  // Checkout
+  // Checkout — só retrato digital (pacote 1/3/6, escolhido na página final).
+  // O quadro em tela é oferecido depois, pelo WhatsApp, quando o cliente já viu a foto.
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [checkoutProduct, setCheckoutProduct] = useState<{ description: string; amount: number; isPhysical: boolean } | null>(null);
+  const [selectedPackId, setSelectedPackId] = useState<PackId>(3);
+  const [promo, setPromo] = useState<string | null>(() => getPromoFromHash());
+  const livePacks = PACKS.map(p => (promo && COUPONS[promo]
+    ? { ...p, price: COUPONS[promo].prices[p.id] ?? p.price, perUnit: `R$ ${((COUPONS[promo].prices[p.id] ?? p.price) / p.credits).toFixed(2).replace('.', ',').replace(',00', '')} por retrato` }
+    : p));
   const [checkoutStep, setCheckoutStep] = useState<'form' | 'pix' | 'card' | 'success'>('form');
   const [payMethod, setPayMethod] = useState<'PIX' | 'CREDIT_CARD'>('PIX');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -409,12 +485,13 @@ export default function Home() {
   const [pixOrderId, setPixOrderId] = useState<number | null>(null);
   const [boletoUrl, setBoletoUrl] = useState('');
   const [form, setForm] = useState({ name: '', email: '', cpf: '', phone: '', cep: '', street: '', number: '', complement: '', neighborhood: '', city: '', state: '' });
-  const [cepLoading, setCepLoading] = useState(false);
   const [pixTimer, setPixTimer] = useState(0);
   const [pixCopied, setPixCopied] = useState(false);
   const [cardForm, setCardForm] = useState({ holderName: '', number: '', expiryMonth: '', expiryYear: '', ccv: '' });
-  const [checkoutFormPage, setCheckoutFormPage] = useState<1 | 2 | 3>(1);
-  const [plansOpen, setPlansOpen] = useState(false);
+  const [checkoutFormPage, setCheckoutFormPage] = useState(1);
+  // CTA fixo da página final — aparece quando o botão "Liberar meu retrato" sai da tela (rolando pra baixo)
+  const finalCtaRef = useRef<HTMLButtonElement>(null);
+  const [showStickyCta, setShowStickyCta] = useState(false);
   const [genProgress, setGenProgress] = useState(0);
   const [reviewIndex, setReviewIndex] = useState(0);
   const [packCredits, setPackCredits] = useState(0);
@@ -429,30 +506,167 @@ export default function Home() {
   const [successPhone, setSuccessPhone] = useState('');
   const [showRetryPhone, setShowRetryPhone] = useState(false);
   const autoSentRef = useRef(false);
+  // Pedido cujo retrato o servidor gera e entrega no WhatsApp sozinho (token só vale p/ este pedido)
+  const [serverOrder, setServerOrder] = useState<{ id: number; token: string } | null>(null);
+  const [serverDelivered, setServerDelivered] = useState(false);
+  // Página dedicada de "Pedido confirmado" (aparece logo após pagar, no lugar do carregamento)
+  const [orderPageOpen, setOrderPageOpen] = useState(false);
+  // Modo "próximo retrato do pacote": aberto pelo link do WhatsApp (#proximo?orderId=…&token=…)
+  const [packResume, setPackResume] = useState<{ id: number; token: string; name: string } | null>(null);
+  const [packResumeError, setPackResumeError] = useState('');
+  const [extraBusy, setExtraBusy] = useState(false);
+  const [packStatuses, setPackStatuses] = useState<string[]>([]); // 'empty' | 'pending' | 'ready' | 'delivered' | 'failed'
+  const [orderSlot, setOrderSlot] = useState<number | null>(null); // retrato do pacote mostrado na página de pedido
+  const packImgRef = useRef<Record<number, string>>({});
+  const orderHandle = serverOrder ?? (packResume ? { id: packResume.id, token: packResume.token } : null);
+  const [showOrderRetry, setShowOrderRetry] = useState(false); // editando o número de envio
+  const [orderPhoneInput, setOrderPhoneInput] = useState('');
+  const [orderPhoneBusy, setOrderPhoneBusy] = useState(false);
+  const [orderPhoneMsg, setOrderPhoneMsg] = useState('');
+
+  // Busca a situação do pacote no servidor (quais retratos já existem) e baixa as imagens prontas
+  const fetchPack = async (r: { id: number; token: string }) => {
+    try {
+      const res = await fetch(`/api/orders/${r.id}/pack?token=${encodeURIComponent(r.token)}`);
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 402) return null; // pagamento ainda sendo confirmado
+      if (!res.ok) { setPackResumeError(data.message || 'Link inválido.'); return null; }
+      const slots: { n: number; status: string }[] = data.slots || [];
+      setPackTotal(data.total);
+      setPackStatuses(slots.map(x => x.status));
+      setPackResume(prev => ({ id: r.id, token: r.token, name: data.name || prev?.name || '' }));
+      if (data.phone) setForm(f => (f.phone ? f : { ...f, phone: data.phone }));
+      setPackPortraits(Array.from({ length: data.total }, (_, i) => packImgRef.current[i] || null));
+      for (const sl of slots) {
+        if ((sl.status === 'ready' || sl.status === 'delivered') && !packImgRef.current[sl.n]) {
+          try {
+            const ir = await fetch(`/api/orders/${r.id}/pack/${sl.n}/image?token=${encodeURIComponent(r.token)}`);
+            const id = await ir.json();
+            if (id.status === 'ready') {
+              packImgRef.current[sl.n] = `data:${id.mimeType};base64,${id.imageBase64}`;
+              setPackPortraits(Array.from({ length: data.total }, (_, i) => packImgRef.current[i] || null));
+            }
+          } catch { /* tenta no próximo ciclo */ }
+        }
+      }
+      return slots.map(x => x.status);
+    } catch { return null; }
+  };
+
+  // Link de retomada do Pix expirado (#retomar?orderId=…&token=…&promo=VOLTA20): restaura fotos, estilo,
+  // pacote e contato e abre direto a página final com o cupom aplicado.
+  useEffect(() => {
+    const m = /^#retomar\?(.*)$/.exec(window.location.hash);
+    if (!m) return;
+    const q = new URLSearchParams(m[1]);
+    const id = parseInt(q.get('orderId') || '', 10);
+    const token = q.get('token') || '';
+    if (!id || !token) return;
+    (async () => {
+      try {
+        const res = await fetch(`/api/orders/${id}/resume?token=${encodeURIComponent(token)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setPackResumeError(data.message || 'Não encontramos esse pedido.'); return; }
+        const display = Object.entries(MOLD_API_MAP).find(([, v]) => v.moldId === data.moldId && v.subStyle === data.subStyle)?.[0] || data.moldId;
+        setOpenStyleId(display);
+        setSelectedSubStyle(data.subStyle === 'intimo' ? 'intimo' : 'classico');
+        setFinish(data.finish === 'color' ? 'color' : 'bw');
+        setFaceSlots((data.images as string[]).map((img, i) => ({ role: `Foto ${i + 1}`, file: null, preview: img })));
+        setSelectedPackId(data.credits >= 6 ? 6 : data.credits >= 3 ? 3 : 1);
+        setForm(f => ({ ...f, name: data.name || f.name, phone: data.phone || f.phone }));
+        setShowResultScreen(true);
+      } catch { setPackResumeError('Não consegui abrir seu pedido. Tente de novo.'); }
+    })();
+  }, []);
+
+  // Link do WhatsApp (#proximo?orderId=…&token=…): abre direto a tela "Seu Pack"
+  useEffect(() => {
+    const m = /^#proximo\?(.*)$/.exec(window.location.hash);
+    if (!m) return;
+    const q = new URLSearchParams(m[1]);
+    const id = parseInt(q.get('orderId') || '', 10);
+    const token = q.get('token') || '';
+    if (!id || !token) return;
+    fetchPack({ id, token }).then(st => { if (st) setPackScreenOpen(true); else setPackResumeError(prev => prev || 'Não consegui abrir seu pacote. Tente de novo.'); });
+  }, []);
+
+  // Enquanto algum retrato do pacote estiver sendo criado, atualiza a cada 4 s
+  useEffect(() => {
+    if (!packResume || !(packScreenOpen || orderPageOpen)) return;
+    if (packStatuses.length > 0 && !packStatuses.some(st => st === 'pending' || st === 'ready')) return;
+    const t = setInterval(() => fetchPack(packResume), 4000);
+    return () => clearInterval(t);
+  }, [packResume, packScreenOpen, orderPageOpen, packStatuses]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Envia as fotos do retrato escolhido; o servidor gera e manda no WhatsApp e a tela de "retrato pronto" acompanha
+  const submitExtraPortrait = async (slot: number) => {
+    if (!packResume || extraBusy) return;
+    setExtraBusy(true);
+    try {
+      const generation = await buildGenerationPayload();
+      if (!generation) { alert('Escolha o estilo e envie pelo menos uma foto.'); return; }
+      const res = await fetch(`/api/orders/${packResume.id}/extra`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: packResume.token, slot, generation }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { alert(data.message || 'Não consegui enviar agora. Tente novamente.'); return; }
+      setPackStatuses(prev => prev.map((st, i) => (i === slot ? 'pending' : st)));
+      setActivePackSlot(null);
+      setOpenStyleId(null);
+      setFaceSlots(prev => prev.map(s => ({ ...s, file: null, preview: null })));
+      setOrderSlot(slot);
+      setDevOrderState(null);
+      setOrderPageOpen(true);
+      fetchPack(packResume);
+    } catch {
+      alert('Erro de conexão. Tente novamente.');
+    } finally {
+      setExtraBusy(false);
+    }
+  };
+
+  // Cliente digitou o WhatsApp errado: troca o número do pedido e (se já enviou) reenvia no novo
+  const changeOrderPhone = async () => {
+    const phone = orderPhoneInput.trim();
+    if (phone.replace(/\D/g, '').length < 10) { setOrderPhoneMsg('Digite o número com DDD.'); return; }
+    setOrderPhoneBusy(true);
+    setOrderPhoneMsg('');
+    try {
+      if (orderHandle) {
+        const res = await fetch(`/api/orders/${orderHandle.id}/phone`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: orderHandle.token, phone }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setOrderPhoneMsg(data.message || 'Não consegui trocar o número. Tente novamente.'); return; }
+        setForm(f => ({ ...f, phone }));
+        setOrderPhoneMsg(data.resent ? 'Pronto! Enviamos o retrato para o novo número. ✅' : 'Número atualizado! O retrato chega nele. ✅');
+      } else {
+        setForm(f => ({ ...f, phone }));
+        await sendPortraitToPhone(phone);
+        setOrderPhoneMsg('Enviamos para o novo número. ✅');
+      }
+      setShowOrderRetry(false);
+    } catch {
+      setOrderPhoneMsg('Erro de conexão. Tente novamente.');
+    } finally {
+      setOrderPhoneBusy(false);
+    }
+  };
+  const [devOrderState, setDevOrderState] = useState<null | 'loading' | 'ready'>(null); // só para mexer no layout (localhost)
   const [packPortraitIds, setPackPortraitIds] = useState<(string | null)[]>([]);
   const [packWhatsappStatus, setPackWhatsappStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
 
 
-  const handleCepBlur = async (cep: string) => {
-    const clean = cep.replace(/\D/g, '');
-    if (clean.length !== 8) return;
-    setCepLoading(true);
-    try {
-      const res = await fetch(`https://viacep.com.br/ws/${clean}/json/`);
-      const data = await res.json();
-      if (!data.erro) {
-        setForm(f => ({ ...f, street: data.logradouro || '', neighborhood: data.bairro || '', city: data.localidade || '', state: data.uf || '' }));
-      }
-    } catch { /* silently fail */ } finally {
-      setCepLoading(false);
-    }
-  };
-
-  const openCheckout = (description: string, amount: number, isPhysical = false) => {
-    setCheckoutProduct({ description, amount, isPhysical });
+  const openCheckout = (packId: PackId = 3) => {
+    const pack = livePacks.find(p => p.id === packId)!;
+    setSelectedPackId(packId);
     setCheckoutOpen(true);
     setCheckoutStep('form');
-    (window as any).fbq?.('track', 'InitiateCheckout', { value: amount, currency: 'BRL', content_name: description });
+    (window as any).fbq?.('track', 'InitiateCheckout', { value: pack.price, currency: 'BRL', content_name: pack.description });
     setPayMethod('PIX');
     setCheckoutError('');
     setPixData(null);
@@ -481,17 +695,6 @@ export default function Home() {
       });
       if (res.ok) {
         setWhatsappStatus('sent');
-        // Para produtos físicos, envia também mensagem sobre o quadro
-        if (checkoutProduct?.isPhysical) {
-          fetch('/api/whatsapp/text', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              phone,
-              message: `Olá ${form.name || ''}! 📦\n\nSeu pedido de impressão *retravium* foi confirmado!\n\nSeu quadro está sendo preparado com carinho e será enviado para entrega em breve. Assim que despacharmos, você receberá o código de rastreio aqui. 🎨\n\nQualquer dúvida é só falar!`.trim(),
-            }),
-          }).catch(() => {});
-        }
       } else {
         const data = await res.json().catch(() => ({}));
         setWhatsappStatus('error');
@@ -543,7 +746,7 @@ export default function Home() {
       await fetch(`/api/deliveries/${orderId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64: generatedImage, phone: form.phone, name: form.name, isPhysical: !!checkoutProduct?.isPhysical }),
+        body: JSON.stringify({ imageBase64: generatedImage, phone: form.phone, name: form.name, isPhysical: false }),
       });
     } catch { /* silently ignore */ }
   };
@@ -554,24 +757,33 @@ export default function Home() {
     setCheckoutError('');
     (window as any).fbq?.('track', 'AddPaymentInfo', { value: checkoutProduct.amount, currency: 'BRL' });
     try {
+      // O retrato ainda não existe (só é gerado depois de pagar): manda as fotos junto para o servidor gerar
+      const generation = generatedImage ? undefined : await buildGenerationPayload();
       if (payMethod === 'PIX') {
         const res = await fetch('/api/payments/pix', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description }),
+          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, generation }),
         });
         const data = await res.json();
         if (!res.ok) { setCheckoutError(data.message || 'Erro ao gerar Pix.'); return; }
         setPixData({ qrCode: data.qrCode, pixCopyPaste: data.pixCopyPaste });
         setPixOrderId(data.orderId || null);
+        if (data.serverGeneration && data.orderToken && data.orderId) {
+          setServerOrder({ id: data.orderId, token: data.orderToken });
+          setPackResume({ id: data.orderId, token: data.orderToken, name: form.name });
+          packImgRef.current = {}; setPackStatuses([]); setOrderSlot(null);
+          setServerDelivered(false);
+          autoSentRef.current = true; // o servidor envia no WhatsApp; o navegador não envia em dobro
+        }
         // Registra para entrega via webhook (pessoa pode fechar o site e ainda receber)
         if (data.orderId) registerDelivery(data.orderId);
         // Salva na planilha AQUI (enquanto form ainda é current) — não no polling, que usa stale closure
         saveOrderToSheet(data.orderId || undefined);
         setPixTimer(30 * 60);
-        const totalPix = getPackCredits(checkoutProduct.description);
+        const totalPix = selectedPack.credits;
         const remainingPix = totalPix - 1;
-        if (remainingPix > 0) {
+        if (remainingPix > 0 && !(data.serverGeneration && data.orderToken && data.orderId)) {
           setPackCredits(remainingPix); setPackTotal(totalPix);
           savePackCredits(remainingPix, totalPix, form.phone);
           setPackPortraits([generatedImage, ...Array(remainingPix).fill(null)]);
@@ -582,27 +794,36 @@ export default function Home() {
         const res = await fetch('/api/payments/card', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, card: cardForm }),
+          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, card: cardForm, generation }),
         });
         const data = await res.json();
         if (!res.ok) { setCheckoutError(data.message || 'Cartão recusado. Verifique os dados.'); return; }
+        const serverGen = !!(data.serverGeneration && data.orderToken && data.orderId);
+        if (serverGen) {
+          setPackResume({ id: data.orderId, token: data.orderToken, name: form.name });
+          packImgRef.current = {}; setPackStatuses([]); setOrderSlot(null);
+          setServerOrder({ id: data.orderId, token: data.orderToken });
+          setServerDelivered(false);
+          autoSentRef.current = true;
+        }
         // Registra para entrega via webhook
         if (data.orderId) registerDelivery(data.orderId);
-        const total = getPackCredits(checkoutProduct.description);
+        // Salva o pedido (inclui endereço do quadro, se houver) antes de qualquer desvio de tela
+        await saveOrderToSheet(data.orderId || undefined);
+        (window as any).fbq?.('track', 'Purchase', { value: checkoutProduct.amount, currency: 'BRL' });
+        const total = selectedPack.credits;
         const remaining = total - 1;
-        if (remaining > 0) {
+        if (remaining > 0 && !serverGen) {
           setPackCredits(remaining); setPackTotal(total);
           savePackCredits(remaining, total, form.phone);
           setPackPortraits([generatedImage, ...Array(remaining).fill(null)]);
           setPackRegens(Array(total).fill(0));
-          setCheckoutOpen(false);
-          setCheckoutStep('form');
-          setPackScreenOpen(true);
-        } else {
-          await saveOrderToSheet();
-          (window as any).fbq?.('track', 'Purchase', { value: checkoutProduct?.amount, currency: 'BRL' });
-          setCheckoutStep('success');
         }
+        // Pagamento aprovado: vai para a página de pedido confirmado (o servidor gera e envia no WhatsApp)
+        setCheckoutStep('success');
+        setCheckoutOpen(false);
+        setOrderPageOpen(true);
+        if (!generatedImage && !serverGen) handleGenerate(); // plano B: gera pelo navegador
       }
     } catch {
       setCheckoutError('Erro de conexão. Tente novamente.');
@@ -611,59 +832,65 @@ export default function Home() {
     }
   };
 
-  const SIZES = [
-    { label: 'A5 (15×20 cm)', fineArtPrice: 79,  canvasPrice: 119 },
-    { label: 'A4 (20×30 cm)', fineArtPrice: 99,  canvasPrice: 159 },
-    { label: 'A3 (30×40 cm)', fineArtPrice: 139, canvasPrice: 199 },
-    { label: 'A2 (40×60 cm)', fineArtPrice: 219, canvasPrice: 349 },
-    { label: 'A1 (60×90 cm)', fineArtPrice: 329, canvasPrice: 599 },
-  ];
+  // Pedido atual = pacote digital escolhido na página final.
+  // `description` vai para AppMax e planilha.
+  const selectedPack = livePacks.find(p => p.id === selectedPackId) ?? livePacks[1];
+  const checkoutProduct = checkoutOpen ? {
+    description: TEST_PAYMENT_1_REAL ? `${selectedPack.description} [TESTE R$1]` : selectedPack.description,
+    amount: TEST_PAYMENT_1_REAL ? 1 : selectedPack.price,
+  } : null;
+  const resultScreenOpen = !!(generatedImage || showResultScreen) && !isGenerating && activePackSlot === null;
+  useEffect(() => {
+    const el = finalCtaRef.current;
+    if (!resultScreenOpen || !el) { setShowStickyCta(false); return; }
+    const observer = new IntersectionObserver(
+      ([entry]) => setShowStickyCta(!entry.isIntersecting && entry.boundingClientRect.top < 0),
+      { threshold: 0 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resultScreenOpen]);
   const createOrder = useCreateOrder();
 
-  // Progresso fake da geração — calibrado para ~25-35s de espera
+  // Progresso + reviews da tela de carregamento — mesma lógica/tempo do RevivaFotos:
+  // 4 etapas de 5s (20s no total), barra em saltos irregulares que nunca volta atrás,
+  // review sincronizado com a etapa (não solta mais depois da última).
   useEffect(() => {
-    if (!isGenerating) { setGenProgress(0); return; }
-    setGenProgress(2);
-    const interval = setInterval(() => {
-      setGenProgress(prev => {
-        if (prev < 20) {
-          // Fase 1 — arranque (0-20%): ~4s
-          return Math.min(20, prev + Math.random() * 2.5 + 2.5);
-        } else if (prev < 50) {
-          // Fase 2 — processando (20-50%): ~10s
-          return Math.min(50, prev + Math.random() * 1.5 + 1.5);
-        } else if (prev < 75) {
-          // Fase 3 — gerando (50-75%): ~12s
-          return Math.min(75, prev + Math.random() * 1.0 + 0.8);
-        } else if (prev < 90) {
-          // Fase 4 — finalizando (75-90%): ~8s
-          return Math.min(90, prev + Math.random() * 0.8 + 0.7);
-        } else {
-          // Fase 5 — quase lá (90-99%): rasteja, nunca trava
-          return Math.min(99, prev + Math.random() * 0.08 + 0.04);
-        }
-      });
-    }, 800);
-    return () => clearInterval(interval);
+    if (!isGenerating) { setGenProgress(0); setReviewIndex(0); return; }
+    const STAGE_MS = 5000;
+    const TOTAL_MS = STAGE_MS * loadingPhrases.length; // 20s
+    const start = performance.now();
+    let cancelled = false;
+
+    const tick = () => {
+      if (cancelled) return;
+      const elapsed = performance.now() - start;
+      const linear = Math.min(100, (elapsed / TOTAL_MS) * 100);
+      const jitter = linear + (Math.random() * 3 - 1);
+      setGenProgress(prev => Math.max(prev, Math.min(100, Math.round(jitter))));
+      setReviewIndex(Math.min(Math.floor(elapsed / STAGE_MS), LOADING_REVIEWS.length - 1));
+
+      if (elapsed < TOTAL_MS) {
+        setTimeout(tick, 250 + Math.random() * 300);
+      } else if (!isRealGeneration) {
+        setGenProgress(100);
+      }
+      // se for geração real e já passou do TOTAL_MS, fica travado perto do fim
+      // até a resposta real chegar (handleGenerate encerra isGenerating sozinho)
+    };
+    tick();
+
+    return () => { cancelled = true; };
   }, [isGenerating]);
 
-  // Ciclo de reviews a cada 5s
+  // Contador de urgência da página final — começa quando a página abre
+  // (antes dependia de generatedImage, que no fluxo real só existe pós-pagamento, e ficava parado em 20:00)
   useEffect(() => {
-    if (!isGenerating) return;
-    const interval = setInterval(() => setReviewIndex(i => {
-      let next;
-      do { next = Math.floor(Math.random() * LOADING_REVIEWS.length); } while (next === i);
-      return next;
-    }), 5000);
-    return () => clearInterval(interval);
-  }, [isGenerating]);
-
-  useEffect(() => {
-    if (!generatedImage) return;
-    setTimeLeft(20 * 60);
+    if (!resultScreenOpen) return;
+    setTimeLeft(15 * 60);
     const timer = setInterval(() => setTimeLeft(t => Math.max(0, t - 1)), 1000);
     return () => clearInterval(timer);
-  }, [generatedImage]);
+  }, [resultScreenOpen]);
 
 
   const formatTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -685,11 +912,35 @@ export default function Home() {
           clearInterval(interval);
           (window as any).fbq?.('track', 'Purchase', { value: checkoutProduct?.amount, currency: 'BRL' });
           setCheckoutStep('success');
+          setCheckoutOpen(false);
+          setOrderPageOpen(true);
+          if (!generatedImage && !serverOrder) handleGenerate();
         }
       } catch { /* silently ignore */ }
     }, 4000);
     return () => clearInterval(interval);
-  }, [checkoutStep, pixOrderId]);
+  }, [checkoutStep, pixOrderId, serverOrder]);
+
+  // Retrato gerado no servidor: depois de pago, mostra na tela assim que ficar pronto.
+  // (O envio para o WhatsApp é feito pelo servidor, com ou sem a página aberta.)
+  useEffect(() => {
+    if (checkoutStep !== 'success' || !serverOrder || serverDelivered) return;
+    let stopped = false;
+    const check = async () => {
+      try {
+        const res = await fetch(`/api/orders/${serverOrder.id}/portrait?token=${encodeURIComponent(serverOrder.token)}`);
+        if (!res.ok || stopped) return;
+        const data = await res.json();
+        if (data.status !== 'ready') return;
+        setGeneratedImage(prev => prev || `data:${data.mimeType};base64,${data.imageBase64}`);
+        if (data.delivered) { setWhatsappStatus('sent'); setServerDelivered(true); }
+        else setWhatsappStatus('sending');
+      } catch { /* tenta de novo no próximo ciclo */ }
+    };
+    check();
+    const interval = setInterval(check, 4000);
+    return () => { stopped = true; clearInterval(interval); };
+  }, [checkoutStep, serverOrder, serverDelivered]);
 
   useEffect(() => {
     try {
@@ -701,11 +952,6 @@ export default function Home() {
     } catch {}
   }, []);
 
-  const getPackCredits = (description: string) => {
-    if (description.includes('6 Retratos')) return 6;
-    if (description.includes('3 Retratos')) return 3;
-    return 1;
-  };
 
   const savePackCredits = (remaining: number, total: number, phone: string) => {
     if (remaining <= 0) { localStorage.removeItem('retravium_pack'); return; }
@@ -747,6 +993,8 @@ export default function Home() {
     setSelectedSubStyle(intimoIds.includes(moldId) ? 'intimo' : 'classico');
     setGeneratedImage(null);
     setIsGenerating(false);
+    setPreviewReady(false);
+    setShowResultScreen(false);
     setSingleRegenCount(0);
     const url = MOLD_URL_MAP[moldId];
     if (url) navigate(url);
@@ -758,6 +1006,8 @@ export default function Home() {
     setFaceSlots([]);
     setGeneratedImage(null);
     setIsGenerating(false);
+    setPreviewReady(false);
+    setShowResultScreen(false);
     setSingleRegenCount(0);
     navigate('/');
   };
@@ -767,7 +1017,6 @@ export default function Home() {
     setGeneratedImage(null);
     setPackScreenOpen(false);
     setCheckoutOpen(false);
-    setPlansOpen(false);
     setActivePackSlot(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -819,12 +1068,62 @@ export default function Home() {
     }
   };
 
+  // Clique em "Criar Meu Retrato" — NÃO gera nada de verdade ainda.
+  // Só dispara a tela de carregamento falsa (igual RevivaFotos). A geração
+  // real (handleGenerate) só roda depois que o pagamento é confirmado.
+  const handleGenerateClick = () => {
+    if (packResume && activePackSlot !== null && activePackSlot >= 1) { submitExtraPortrait(activePackSlot); return; }
+    if (!openStyleId || !hasAtLeastOnePhoto || isGenerating) return;
+    // Pacote no modo antigo (já pago): gera de verdade, sem a tela de carregamento "de mentira"
+    if (activePackSlot !== null) { handleGenerate(); return; }
+    if (generatedImage && singleRegenCount >= 1) return;
+    setPreviewReady(false);
+    setIsGenerating(true);
+  };
+
+  // Quando a barra falsa completa (20s, igual RevivaFotos) e não é uma geração
+  // real, encerra o "carregamento" e mostra a prévia borrada.
+  useEffect(() => {
+    if (isGenerating && !generatedImage && !isRealGeneration && genProgress >= 100) {
+      const t = setTimeout(() => {
+        setIsGenerating(false);
+        setPreviewReady(true);
+      }, 700);
+      return () => clearTimeout(t);
+    }
+  }, [isGenerating, generatedImage, isRealGeneration, genProgress]);
+
+  // Mapeamento de IDs de display → moldId real da API + subStyle
+  const resolveMold = () => {
+    const mapped = MOLD_API_MAP[openStyleId || ''];
+    return {
+      moldId: mapped ? mapped.moldId : (openStyleId as string),
+      subStyle: mapped ? mapped.subStyle : selectedSubStyle,
+      finishParam: finish === 'color' ? 'color' : 'pb',
+    };
+  };
+
+  // Fotos + estilo enviados junto com o pagamento: o SERVIDOR gera o retrato e manda no WhatsApp,
+  // mesmo que o cliente feche a página. Se algo falhar aqui, o fluxo antigo (gerar no navegador) segue valendo.
+  const buildGenerationPayload = async () => {
+    try {
+      if (!openStyleId || !hasAtLeastOnePhoto) return undefined;
+      const images = await Promise.all(faceSlots.filter(s => s.preview).map(s => compressImageForApi(s.preview!)));
+      const { moldId, subStyle, finishParam } = resolveMold();
+      return { moldId, subStyle, finish: finishParam, images };
+    } catch {
+      return undefined;
+    }
+  };
+
   const handleGenerate = async () => {
     if (!openStyleId || !hasAtLeastOnePhoto || isGenerating) return;
     // Bloqueia segunda tentativa pelo botão principal (limite de 1 retry)
     if (generatedImage && singleRegenCount >= 1) return;
     if (generatedImage) setSingleRegenCount(c => c + 1);
     const currentPackSlot = activePackSlot;
+    setIsRealGeneration(true);
+    setPreviewReady(false);
     setIsGenerating(true);
     setGeneratedImage(null);
     setPortraitId(null);
@@ -837,28 +1136,7 @@ export default function Home() {
         faceSlots.filter(s => s.preview).map(s => compressImageForApi(s.preview!))
       );
 
-      // Mapeamento de IDs de display → moldId real da API + subStyle
-      const MOLD_API_MAP: Record<string, { moldId: string; subStyle: string }> = {
-        'mae_1': { moldId: '2p_3', subStyle: 'classico' },
-        'mae_2': { moldId: '2p_3', subStyle: 'intimo' },
-        'mae_3': { moldId: '2p_5', subStyle: 'classico' },
-        'mae_4': { moldId: '2p_5', subStyle: 'intimo' },
-        '2p_2c': { moldId: '2p_2', subStyle: 'classico' },
-        '2p_2i': { moldId: '2p_2', subStyle: 'intimo' },
-        '2p_3c': { moldId: '2p_3', subStyle: 'classico' },
-        '2p_3i': { moldId: '2p_3', subStyle: 'intimo' },
-        '2p_4c': { moldId: '2p_4', subStyle: 'classico' },
-        '2p_4i': { moldId: '2p_4', subStyle: 'intimo' },
-        '2p_5c': { moldId: '2p_5', subStyle: 'classico' },
-        '2p_5i': { moldId: '2p_5', subStyle: 'intimo' },
-        '2p_6c': { moldId: '2p_6', subStyle: 'classico' },
-        '2p_6i': { moldId: '2p_6', subStyle: 'intimo' },
-      };
-
-      const mapped = MOLD_API_MAP[openStyleId];
-      const moldId  = mapped ? mapped.moldId   : openStyleId;
-      const subStyle = mapped ? mapped.subStyle : selectedSubStyle;
-      const finishParam = finish === 'color' ? 'color' : 'pb';
+      const { moldId, subStyle, finishParam } = resolveMold();
 
       // Inicia o job (resposta imediata — sem risco de timeout do Railway)
       const startRes = await fetch('/api/generate', {
@@ -916,6 +1194,8 @@ export default function Home() {
       console.error('[Geração] Erro:', err.message);
       setIsGenerating(false);
       alert(`Erro ao gerar retrato: ${err.message || 'Tente novamente.'}`);
+    } finally {
+      setIsRealGeneration(false);
     }
   };
 
@@ -955,11 +1235,9 @@ export default function Home() {
   // Frases sincronizadas com o progresso da geração
   const loadingPhrases = [
     { minProgress: 0,  text: 'Analisando as fotos enviadas...' },
-    { minProgress: 20, text: 'Identificando os rostos...' },
-    { minProgress: 35, text: 'Gerando seu retrato exclusivo...' },
-    { minProgress: 55, text: 'Aplicando o estilo escolhido...' },
-    { minProgress: 72, text: 'Ajustando os detalhes do rosto...' },
-    { minProgress: 87, text: 'Finalizando sua obra de arte...' },
+    { minProgress: 25, text: 'Gerando seu retrato exclusivo...' },
+    { minProgress: 50, text: 'Aplicando o estilo escolhido...' },
+    { minProgress: 75, text: 'Finalizando sua obra de arte...' },
   ];
   const currentLoadingPhrase = [...loadingPhrases].reverse().find(p => genProgress >= p.minProgress)?.text
     ?? loadingPhrases[0].text;
@@ -967,10 +1245,10 @@ export default function Home() {
   const hasAtLeastOnePhoto = faceSlots.some(s => s.file !== null);
 
   // Checkout helpers
-  const checkoutTotalPages = checkoutProduct?.isPhysical ? 3 : 2;
-  const checkoutStepLabels = checkoutProduct?.isPhysical
-    ? ['Identificação', 'Entrega', 'Pagamento']
-    : ['Identificação', 'Pagamento'];
+  const checkoutPages: ('dados' | 'pagamento')[] = ['dados', 'pagamento'];
+  const checkoutStepLabels = ['Identificação', 'Pagamento'];
+  const checkoutTotalPages = checkoutPages.length;
+  const currentCheckoutPage = checkoutPages[checkoutFormPage - 1] ?? 'dados';
   const checkoutIsLastPage = checkoutFormPage === checkoutTotalPages;
 
   const handleSubmit = () => {
@@ -1019,7 +1297,9 @@ export default function Home() {
               ))}
             </div>
             <span className="text-white text-sm font-medium">
-              <strong>{packPortraits.filter(Boolean).length} de {packTotal}</strong> retratos gerados
+              {activePackSlot !== null
+                ? <>Escolha o estilo do <strong>retrato {activePackSlot + 1}</strong></>
+                : <><strong>{packPortraits.filter(Boolean).length} de {packTotal}</strong> retratos gerados</>}
             </span>
           </div>
           <button
@@ -1238,7 +1518,7 @@ export default function Home() {
 
               {/* ── CONTEÚDO: direto sobre a imagem no mobile, coluna direita no desktop ── */}
               <div
-                className="absolute inset-0 flex flex-col justify-between pt-4 px-6 pb-6 overflow-y-auto md:relative md:inset-auto md:overflow-visible md:flex-1 md:flex md:flex-col md:justify-center md:px-14 md:py-16 md:bg-[#faf8f4]"
+                className="absolute inset-0 flex flex-col justify-between pt-4 px-6 pb-6 overflow-y-auto md:relative md:inset-auto md:overflow-visible md:flex-1 md:flex md:flex-col md:justify-center md:items-center md:px-14 md:py-16 md:bg-[#faf8f4]"
                 data-testid="modal-style-content"
               >
                 {/* Toggle no topo — mobile only */}
@@ -1264,7 +1544,7 @@ export default function Home() {
 
 
                 {/* Toggle P&B / Colorido — desktop only (mobile fica no topo) */}
-                <div className="hidden md:flex p-0.5 rounded-full border border-[#efe8d8] bg-white shadow-sm self-start mb-4">
+                <div className="hidden md:flex p-0.5 rounded-full border border-[#efe8d8] bg-white shadow-sm self-center mb-4">
                   <button
                     onClick={() => setFinish('color')}
                     data-testid="button-finish-color"
@@ -1280,17 +1560,17 @@ export default function Home() {
                 </div>
 
                 {/* Headline */}
-                <h1 className="font-serif text-2xl md:text-4xl lg:text-5xl leading-tight mb-1 text-center md:text-left" style={{ color: '#2d2620' }}>
+                <h1 className="font-serif text-2xl md:text-4xl lg:text-5xl leading-tight mb-1 text-center" style={{ color: '#2d2620' }}>
                   Eternize <em style={{ color: '#C9A96E' }}>{(openMold as any).headlineLabel ?? openMold.label}</em><br />
                   em uma Obra Atemporal.
                 </h1>
-                <p className="text-xs mb-4 font-light text-center md:text-left" style={{ color: 'rgba(45,38,32,0.5)' }}>
+                <p className="text-xs mb-4 font-light text-center" style={{ color: 'rgba(45,38,32,0.5)' }}>
                   Prévia gratuita
                 </p>
 
                 {/* Upload / Loading inline */}
                 {!isGenerating && (
-                  <p className="text-sm mb-3 font-medium tracking-wide text-center md:text-left" style={{ color: 'rgba(45,38,32,0.5)' }}>
+                  <p className="text-sm mb-3 font-medium tracking-wide text-center" style={{ color: 'rgba(45,38,32,0.5)' }}>
                     Envie uma foto do grupo ou separada de cada pessoa.
                   </p>
                 )}
@@ -1358,7 +1638,7 @@ export default function Home() {
                 {/* Botão gerar */}
                 <button
                   disabled={!hasAtLeastOnePhoto || isGenerating || (!!generatedImage && singleRegenCount >= 1)}
-                  onClick={handleGenerate}
+                  onClick={handleGenerateClick}
                   data-testid="button-submit-order"
                   className={cn(
                     "w-full max-w-sm mx-auto block py-3.5 font-sans font-semibold tracking-widest uppercase text-sm rounded-xl text-white transition-all",
@@ -1378,258 +1658,136 @@ export default function Home() {
               </div>
             </div>{/* fim split-screen */}
 
-            {/* ── QUOTE — cinematic dark com glow ── */}
-            <motion.section
-              ref={quoteContainerRef as any}
-              className="relative overflow-hidden py-28 md:py-44"
-              style={{ background: '#ffffff' }}
-            >
-              {/* Glow radial dourado centrado — visível sobre fundo branco */}
-              <div className="pointer-events-none absolute inset-0" style={{
-                background: 'radial-gradient(ellipse 70% 85% at 50% 50%, rgba(201,169,110,0.35) 0%, rgba(201,169,110,0.14) 40%, transparent 70%)',
-              }} />
-              {/* Suave escurecimento nas bordas para dar profundidade */}
-              <div className="pointer-events-none absolute inset-0" style={{
-                background: 'radial-gradient(ellipse 130% 130% at 50% 50%, transparent 40%, rgba(201,169,110,0.06) 65%, rgba(220,210,195,0.25) 100%)',
-              }} />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-              <div className="relative z-10 max-w-5xl mx-auto px-8 md:px-16 text-center">
-                {/* Label */}
-                <motion.p
-                  className="text-[9px] tracking-[0.4em] uppercase font-sans mb-12 md:mb-16"
-                  style={{ color: 'rgba(201,169,110,0.7)' }}
-                  initial={{ opacity: 0 }}
-                  whileInView={{ opacity: 1 }}
-                  transition={{ duration: 0.8, ease: "easeOut" }}
-                  viewport={{ once: true, amount: 0.4 }}
-                >
-                  ✦ retravium
-                </motion.p>
-
-                {/* Quote com parallax */}
-                <motion.div style={{ y: quoteY }}>
-                  <motion.blockquote
-                    className="font-serif italic leading-[1.08] text-5xl md:text-6xl lg:text-7xl"
-                    variants={{
-                      hidden: {},
-                      visible: { transition: { staggerChildren: 0.18, delayChildren: 0.1 } },
-                    }}
-                    initial="hidden"
-                    whileInView="visible"
-                    viewport={{ once: true, amount: 0.3 }}
-                  >
-                    <motion.span className="block" style={{ color: '#2d2620' }}
-                      variants={{ hidden: { opacity: 0, y: 28 }, visible: { opacity: 1, y: 0, transition: { duration: 1.0, ease: [0.22, 1, 0.36, 1] } } }}
-                    >
-                      "Momentos passam.
-                    </motion.span>
-                    <motion.span className="block" style={{ color: '#C9A96E' }}
-                      variants={{ hidden: { opacity: 0, y: 28 }, visible: { opacity: 1, y: 0, transition: { duration: 1.0, ease: [0.22, 1, 0.36, 1] } } }}
-                    >
-                      Retratos ficam."
-                    </motion.span>
-                  </motion.blockquote>
-
-                  {/* Subtexto menor abaixo */}
-                  <motion.p
-                    className="mt-8 text-sm md:text-base font-light leading-relaxed"
-                    style={{ color: 'rgba(45,38,32,0.45)' }}
-                    initial={{ opacity: 0, y: 14 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.8, delay: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                    viewport={{ once: true, amount: 0.3 }}
-                  >
-                    Um retrato feito só para a sua família. Para sempre.
-                  </motion.p>
-                </motion.div>
-              </div>
-            </motion.section>
-
-            {/* ── REVIEWS ── */}
-            <section className="py-16 md:py-24" style={{ background: '#faf8f4' }}>
-              <div className="max-w-5xl mx-auto px-6 md:px-12">
-
-                {/* Label + estrelas */}
-                <motion.div
-                  className="text-center mb-10 md:mb-14"
-                  initial={{ opacity: 0, y: 16 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-                  viewport={{ once: true, amount: 0.3 }}
-                >
-                  <div className="flex justify-center gap-1 mb-3">
-                    {[1,2,3,4,5].map(s => <span key={s} style={{ color: '#C9A96E', fontSize: '18px' }}>★</span>)}
-                  </div>
-                  <p className="font-serif italic text-2xl md:text-3xl" style={{ color: '#2d2620' }}>O que dizem nossos clientes</p>
-                </motion.div>
-
-                {/* Cards */}
-                <motion.div
-                  className="grid grid-cols-1 md:grid-cols-3 gap-5"
-                  variants={{ hidden: {}, visible: { transition: { staggerChildren: 0.12, delayChildren: 0.1 } } }}
-                  initial="hidden"
-                  whileInView="visible"
-                  viewport={{ once: true, amount: 0.2 }}
-                >
-                  {LOADING_REVIEWS.slice(0, 3).map((review, i) => (
-                    <motion.div
-                      key={i}
-                      className="rounded-2xl p-6 flex flex-col gap-5"
-                      style={{ background: 'white', border: '1px solid rgba(45,38,32,0.07)' }}
-                      variants={{ hidden: { opacity: 0, y: 24 }, visible: { opacity: 1, y: 0, transition: { duration: 0.7, ease: [0.22, 1, 0.36, 1] } } }}
-                    >
-                      {/* Estrelas */}
-                      <div className="flex gap-0.5">
-                        {[1,2,3,4,5].map(s => <span key={s} style={{ color: '#C9A96E', fontSize: '14px' }}>★</span>)}
-                      </div>
-
-                      {/* Quote */}
-                      <p className="font-serif italic text-base leading-relaxed flex-1" style={{ color: '#2d2620' }}>
-                        {review.text}
-                      </p>
-
-                      {/* Rodapé: retrato + nome */}
-                      <div className="flex items-center gap-3 pt-3" style={{ borderTop: '1px solid rgba(45,38,32,0.07)' }}>
-                        {/* Miniatura do retrato */}
-                        <div className="w-10 h-12 rounded-lg overflow-hidden flex-shrink-0">
-                          <img
-                            src={(review as any).photo}
-                            alt="Retrato"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        {/* Nome + cidade */}
-                        <div>
-                          <p className="text-xs font-semibold" style={{ color: '#2d2620' }}>{review.name}</p>
-                          <p className="text-[11px]" style={{ color: 'rgba(45,38,32,0.4)' }}>{review.location}</p>
-                        </div>
-                      </div>
-                    </motion.div>
-                  ))}
-                </motion.div>
-
-              </div>
-            </section>
-
-            {/* ── FAQ — minimalista ── */}
-            <section className="py-16 md:py-24 bg-white" style={{ borderTop: '1px solid rgba(45,38,32,0.10)' }}>
-              <div className="max-w-2xl mx-auto px-6 md:px-12">
-
-                {/* Label */}
-                <motion.p
-                  className="text-base md:text-lg tracking-[0.15em] uppercase font-serif mb-8 text-center"
-                  style={{ color: 'rgba(45,38,32,0.55)' }}
-                  initial={{ opacity: 0 }}
-                  whileInView={{ opacity: 1 }}
-                  transition={{ duration: 0.6 }}
-                  viewport={{ once: true }}
-                >
-                  Perguntas Frequentes
-                </motion.p>
-
-                {/* Acordeão */}
-                <motion.div
-                  style={{ borderTop: '1px solid rgba(45,38,32,0.10)' }}
-                  variants={{
-                    hidden: {},
-                    visible: { transition: { staggerChildren: 0.07, delayChildren: 0.1 } },
-                  }}
-                  initial="hidden"
-                  whileInView="visible"
-                  viewport={{ once: true, amount: 0.2 }}
-                >
-                  {FAQ.slice(0, 3).map((item, i) => (
-                    <motion.div
-                      key={i}
-                      style={{ borderBottom: '1px solid rgba(45,38,32,0.10)' }}
-                      variants={{
-                        hidden: { opacity: 0, y: 16 },
-                        visible: { opacity: 1, y: 0, transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] } },
-                      }}
-                    >
-                      <button
-                        onClick={() => setOpenFaq(openFaq === i ? null : i)}
-                        className="w-full flex items-center justify-between py-5 text-left min-h-[44px] hover:opacity-70 transition-opacity duration-200"
-                      >
-                        <span className="font-serif text-base md:text-lg pr-4" style={{ color: '#2d2620' }}>{item.q}</span>
-                        <ChevronDown
-                          className={cn("w-4 h-4 flex-shrink-0 transition-transform duration-300", openFaq === i && "rotate-180")}
-                          style={{ color: 'rgba(45,38,32,0.4)' }}
-                        />
-                      </button>
-                      <AnimatePresence>
-                        {openFaq === i && (
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: "auto", opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                            className="overflow-hidden"
-                          >
-                            <p className="pb-6 pt-1 font-sans text-sm font-light leading-relaxed" style={{ color: 'rgba(45,38,32,0.55)' }}>{item.a}</p>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </motion.div>
-                  ))}
-                </motion.div>
-              </div>
-            </section>
-
-            {/* ── FOOTER ── */}
-            <footer style={{ background: '#faf8f4', borderTop: '1px solid rgba(45,38,32,0.10)' }}>
-
-              {/* Wordmark centrado */}
-              <div className="text-center pt-12 pb-8">
-                <span className="font-serif italic" style={{ color: '#C9A96E', fontSize: '2rem', letterSpacing: '0.06em', fontWeight: 400 }}>
-                  retravium
-                </span>
-                <p className="text-[10px] tracking-[0.35em] uppercase mt-2 font-sans" style={{ color: 'rgba(45,38,32,0.35)' }}>
-                  por amor ao detalhe
-                </p>
-              </div>
-
-              {/* Info grid */}
-              <div className="max-w-3xl mx-auto px-6 pb-10 grid grid-cols-1 md:grid-cols-3 gap-8 text-center md:text-left" style={{ borderTop: '1px solid rgba(45,38,32,0.08)' }}>
-                <div className="pt-8">
-                  <p className="text-[9px] tracking-[0.3em] uppercase font-sans mb-3" style={{ color: 'rgba(45,38,32,0.35)' }}>Suporte</p>
-                  <a href="mailto:suporte@retravium.com" className="text-sm transition-colors duration-200 hover:opacity-60 block" style={{ color: '#2d2620' }}>
-                    suporte@retravium.com
-                  </a>
-                  <a href="https://wa.me/5511949344864" target="_blank" rel="noopener noreferrer" className="text-sm transition-colors duration-200 hover:opacity-60 block mt-1.5" style={{ color: '#2d2620' }}>
-                    WhatsApp (11) 94934‑4864
-                  </a>
+      {/* ── TELA DE CARREGAMENTO — tela cheia, mesmo padrão do RevivaFotos ── */}
+      <AnimatePresence>
+        {isGenerating && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.4 }}
+            className="fixed inset-0 z-[65] overflow-y-auto"
+            style={{ background: '#faf8f4' }}
+          >
+            <div className="max-w-lg mx-auto px-6 py-16 text-center">
+              {/* Depoimento — troca a cada 5s */}
+              <div
+                className="rounded-2xl bg-white p-5 flex gap-4 text-left items-stretch shadow-sm"
+                style={{ border: '1px solid rgba(45,38,32,0.08)' }}
+              >
+                <div className="w-24 self-stretch rounded-xl shrink-0 overflow-hidden">
+                  <img
+                    src={LOADING_REVIEWS[reviewIndex].photo}
+                    alt={LOADING_REVIEWS[reviewIndex].name}
+                    className="w-full h-full object-cover object-top"
+                  />
                 </div>
-                <div className="pt-8">
-                  <p className="text-[9px] tracking-[0.3em] uppercase font-sans mb-3" style={{ color: 'rgba(45,38,32,0.35)' }}>Sobre</p>
-                  <p className="text-sm font-light leading-relaxed" style={{ color: 'rgba(45,38,32,0.5)' }}>
-                    Retratos artísticos únicos, entregues direto no seu WhatsApp. Feitos com cuidado para cada família.
+                <div key={reviewIndex} className="flex-1">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="text-base font-semibold" style={{ color: '#2d2620' }}>{LOADING_REVIEWS[reviewIndex].name}</p>
+                      <p className="text-xs" style={{ color: 'rgba(45,38,32,0.45)' }}>{LOADING_REVIEWS[reviewIndex].location}</p>
+                    </div>
+                    <span className="flex gap-0.5 text-sm leading-none" style={{ color: '#C9A96E' }}>
+                      {[0,1,2,3,4].map(i => <span key={i}>★</span>)}
+                    </span>
+                  </div>
+                  <p className="mt-2 font-serif italic text-sm leading-relaxed" style={{ color: '#2d2620' }}>
+                    {LOADING_REVIEWS[reviewIndex].text}
+                  </p>
+                  <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'rgba(45,38,32,0.55)' }}>
+                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-sky-500 text-white text-[9px]">
+                      <Check className="w-2.5 h-2.5" />
+                    </span>
+                    Usuário verificado
                   </p>
                 </div>
-                <div className="pt-8">
-                  <p className="text-[9px] tracking-[0.3em] uppercase font-sans mb-3" style={{ color: 'rgba(45,38,32,0.35)' }}>Legal</p>
-                  <div className="space-y-2">
-                    <p className="text-sm cursor-pointer hover:opacity-60 transition-opacity" style={{ color: 'rgba(45,38,32,0.55)' }}>Termos de Uso</p>
-                    <p className="text-sm cursor-pointer hover:opacity-60 transition-opacity" style={{ color: 'rgba(45,38,32,0.55)' }}>Política de Privacidade</p>
-                  </div>
-                </div>
               </div>
 
-              {/* Copyright */}
-              <div className="py-5 px-6" style={{ borderTop: '1px solid rgba(45,38,32,0.08)' }}>
-                <p className="text-[9px] tracking-[0.2em] uppercase text-center" style={{ color: 'rgba(45,38,32,0.3)' }}>
-                  &copy; {new Date().getFullYear()} retravium · Todos os direitos reservados
-                </p>
-              </div>
-            </footer>
+              <h1 className="mt-14 font-serif text-2xl md:text-3xl" style={{ color: '#2d2620' }}>
+                Estamos dando vida ao seu retrato...
+              </h1>
+              <p className="mt-3 text-sm" style={{ color: 'rgba(45,38,32,0.6)' }}>
+                Leva só um instante. Relaxe e prepare-se para algo especial.
+              </p>
 
+              {/* Barra de progresso — reaproveita genProgress já calculado */}
+              <div className="mt-5 h-2 rounded-full overflow-hidden" style={{ background: 'rgba(45,38,32,0.12)' }}>
+                <motion.div
+                  className="h-full"
+                  style={{ background: '#C9A96E' }}
+                  animate={{ width: `${genProgress}%` }}
+                  transition={{ duration: 0.7, ease: 'easeOut' }}
+                />
+              </div>
+
+              {/* Checklist — reaproveita loadingPhrases já existentes */}
+              <ul className="mt-8 space-y-2 text-sm text-left inline-block">
+                {loadingPhrases.map((p) => {
+                  const done = genProgress >= p.minProgress;
+                  return (
+                    <li
+                      key={p.text}
+                      className={done ? "font-medium" : ""}
+                      style={{ color: done ? '#2d2620' : 'rgba(45,38,32,0.35)' }}
+                    >
+                      {done ? "✓ " : ""}
+                      {p.text}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── TELA "FICOU PRONTO" — intermediária, igual ReadyStep do RevivaFotos ── */}
+      <AnimatePresence>
+        {previewReady && !generatedImage && !showResultScreen && !isGenerating && activePackSlot === null && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.4 }}
+            className="fixed inset-0 z-[62] overflow-y-auto"
+            style={{ background: '#faf8f4' }}
+          >
+            <main className="max-w-lg mx-auto px-6 py-12 text-center">
+              <h1 className="font-serif italic text-2xl md:text-3xl" style={{ color: '#2d2620' }}>
+                ✓ Seu Retrato Está Pronto!
+              </h1>
+              <p className="mt-3 text-sm whitespace-nowrap" style={{ color: 'rgba(45,38,32,0.6)' }}>
+                Um momento de amor, guardado para sempre.
+              </p>
+
+              <div className="mt-10 flex justify-center">
+                <img
+                  src={faceSlots.find(s => s.preview)?.preview || ''}
+                  alt="Prévia borrada"
+                  className="w-56 sm:w-72 rounded-xl blur-md select-none pointer-events-none"
+                />
+              </div>
+
+              <button
+                onClick={() => setShowResultScreen(true)}
+                className="mt-10 w-full py-3.5 font-sans font-semibold tracking-widest uppercase text-sm rounded-xl text-white transition-all hover:opacity-90"
+                style={{ background: '#C9A96E' }}
+              >
+                Ver Meu Retrato
+              </button>
+            </main>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* ── TELA DE RESULTADO ── */}
       <AnimatePresence>
-        {generatedImage && !isGenerating && activePackSlot === null && (
+        {(generatedImage || showResultScreen) && !isGenerating && activePackSlot === null && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -1637,52 +1795,91 @@ export default function Home() {
             transition={{ duration: 0.4 }}
             className="fixed inset-0 z-[60] bg-white overflow-y-auto"
           >
-            {/* Header */}
-            <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 border-b border-border/50 bg-white/90 backdrop-blur-md">
-              <div className="flex items-center">
-                <span className="font-serif text-3xl italic cursor-pointer hover:opacity-70 transition-opacity" style={{ color: '#C9A96E', letterSpacing: '0.05em', fontWeight: 400 }} onClick={handleGoHome}>retravium</span>
-              </div>
-              <button
-                onClick={() => { setGeneratedImage(null); handleCloseModal(); }}
-                className="text-muted-foreground hover:text-foreground transition-colors"
-                aria-label="Fechar"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            {/* Header — logo centralizado; oferta + timer na 2ª linha (estrutura do RevivaFotos).
+                Com BLACK_FRIDAY ligado, o topo fica preto e dourado. */}
+            {(() => {
+              const pk = livePacks.find(p => p.id === selectedPackId) ?? livePacks[1];
+              const pct = Math.round((1 - pk.price / pk.anchor) * 100);
+              const urgent = timeLeft <= 5 * 60;
+              const bf = BLACK_FRIDAY;
+              const mm = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+              const ss = String(timeLeft % 60).padStart(2, '0');
+              return (
+                <header className="relative border-b-2" style={{ borderColor: '#C9A96E', background: '#faf8f4' }}>
+                  {/* Nesta página o topo é só a faixa da oferta (sem a linha do logo) */}
+                  <button
+                    onClick={() => { setGeneratedImage(null); handleCloseModal(); }}
+                    className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-10 transition-opacity hover:opacity-70"
+                    style={{ color: bf ? 'rgba(255,255,255,0.6)' : 'rgba(45,38,32,0.5)' }}
+                    aria-label="Fechar"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
 
-            <div className="max-w-[1380px] mx-auto px-4 py-14">
-              {/* Título */}
-              <motion.div
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.15 }}
-                className="text-center mb-10"
-              >
-                <h2 className="text-3xl md:text-5xl font-serif italic text-primary mb-3">Sua Obra está Pronta!</h2>
-                <p className="text-muted-foreground text-sm tracking-wide">Prévia com marca d'água — remove automaticamente ao finalizar o pedido</p>
-              </motion.div>
+                  <div className="px-10 py-3" style={{ background: bf ? '#141414' : 'transparent' }}>
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('pacotes')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                    className="mx-auto flex items-center justify-center gap-5 sm:gap-8"
+                    aria-label="Ver pacotes com desconto"
+                  >
+                    <span className="text-center">
+                      <span className="block text-[11px] sm:text-xs font-semibold uppercase tracking-[0.25em]" style={{ color: bf ? '#ffffff' : 'rgba(45,38,32,0.6)' }}>
+                        {bf ? 'Black Friday' : 'Oferta especial'}
+                      </span>
+                      <span className="block font-serif text-2xl sm:text-3xl font-bold leading-tight" style={{ color: '#C9A96E' }}>
+                        {pct}% OFF
+                      </span>
+                    </span>
 
-              {/* Imagem com marca d'água */}
+                    <span className="w-px h-10 sm:h-12" style={{ background: bf ? 'rgba(255,255,255,0.18)' : 'rgba(45,38,32,0.15)' }} />
+
+                    <span className="text-center">
+                      {timeLeft > 0 ? (
+                        <>
+                          <span
+                            className="block font-serif text-2xl sm:text-3xl font-bold leading-tight tabular-nums whitespace-nowrap"
+                            style={{ color: urgent ? '#ff7b6e' : bf ? '#ffffff' : '#2d2620' }}
+                          >
+                            {mm} : {ss}
+                          </span>
+                          <span className="block text-[10px] sm:text-xs font-semibold uppercase tracking-[0.2em] mt-0.5" style={{ color: bf ? 'rgba(255,255,255,0.5)' : 'rgba(45,38,32,0.5)' }}>
+                            Min · Seg
+                          </span>
+                        </>
+                      ) : (
+                        <span className="block text-sm sm:text-base font-semibold uppercase tracking-widest" style={{ color: '#ff7b6e' }}>
+                          Últimas horas
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  </div>
+                </header>
+              );
+            })()}
+
+            <div className="max-w-[1380px] mx-auto px-4 pt-10 pb-14">
+              {/* Imagem com marca d'água (ou borrada, se ainda não foi paga) */}
               <motion.div
                 initial={{ opacity: 0, scale: 0.97 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ delay: 0.25 }}
-                className="relative mx-auto max-w-md md:max-w-lg mb-6"
+                className="relative mx-auto max-w-[220px] sm:max-w-[260px] mb-6"
               >
                 <div
                   className="relative overflow-hidden rounded-2xl shadow-2xl shadow-primary/10 select-none"
                   onContextMenu={e => e.preventDefault()}
                 >
                   <img
-                    src={generatedImage}
+                    src={generatedImage || faceSlots.find(s => s.preview)?.preview || ''}
                     alt="Retrato Gerado"
-                    className="w-full block pointer-events-none"
+                    className={cn("w-full block pointer-events-none", !generatedImage && "blur-xl scale-105")}
                     draggable={false}
                     onContextMenu={e => e.preventDefault()}
                   />
-                  {/* Marca d'água tiled */}
-                  <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+                  {/* Marca d'água tiled — só na prévia real (pós-pagamento seria removida) */}
+                  {generatedImage && <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
                     {[0,1,2,3,4,5,6].map(row => (
                       <div key={row} className="flex justify-around items-center" style={{ marginTop: row === 0 ? '6%' : 0, height: '14%' }}>
                         {[0,1,2,3].map(col => (
@@ -1701,202 +1898,244 @@ export default function Home() {
                         ))}
                       </div>
                     ))}
-                  </div>
+                  </div>}
                   {/* Overlay semi-transparente extra para dificultar captura */}
                   <div className="absolute inset-0 pointer-events-none" style={{ background: 'rgba(201,169,110,0.04)' }} />
                 </div>
               </motion.div>
 
-              {/* Gerar novamente */}
-              <div className="text-center mb-14">
-                {singleRegenCount < 1 ? (
-                  <button
-                    onClick={() => { setSingleRegenCount(c => c + 1); setGeneratedImage(null); }}
-                    className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground text-xs transition-colors"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    Não gostou? Gerar novamente
-                  </button>
-                ) : (
-                  <p className="text-xs text-muted-foreground/60">Limite de tentativas atingido. Tente com uma foto com melhor iluminação.</p>
-                )}
-              </div>
+              {/* Título — abaixo da foto, em dourado */}
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.15 }}
+                className="text-center mb-10"
+              >
+                <h2 className="text-3xl md:text-5xl font-serif italic mb-3" style={{ color: '#C9A96E' }}>Sua Obra está Pronta!</h2>
+                <p className="text-muted-foreground text-sm tracking-wide">
+                  Um abraço, um olhar, uma história — agora eternizados para sempre.
+                </p>
+              </motion.div>
 
-              {/* Seção de formatos */}
+              {/* O que está incluído */}
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.3 }}
+                className="max-w-md md:max-w-2xl mx-auto mb-8 text-center"
+              >
+                <h3 className="font-serif italic text-xl md:text-2xl mb-6" style={{ color: '#2d2620' }}>O que está incluído?</h3>
+                <ul className="space-y-4 text-left">
+                  {[
+                    { title: 'Retrato em Alta Resolução', text: 'Sua imagem transformada em uma obra de arte atemporal, sem marca d\'água' },
+                    { title: 'Compartilhe com Quem Você Ama', text: 'Baixe e compartilhe seu retrato em alta qualidade quando quiser' },
+                    { title: 'Receba no WhatsApp', text: 'Seu retrato pronto chega direto no seu WhatsApp — é só baixar e compartilhar' },
+                  ].map(item => (
+                    <li key={item.title} className="flex gap-2.5">
+                      <span className="font-bold" style={{ color: '#C9A96E' }}>✓</span>
+                      <div>
+                        <p className="text-sm font-semibold" style={{ color: '#2d2620' }}>{item.title}</p>
+                        <p className="text-xs" style={{ color: 'rgba(45,38,32,0.55)' }}>{item.text}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </motion.div>
+
+              {/* Compra — lista compacta de pacotes + botão único (pacote de 3 já marcado) */}
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.35 }}
+                className="max-w-md md:max-w-2xl mx-auto"
               >
-                <h3 className="text-2xl md:text-3xl font-serif italic text-primary text-center mb-12">Escolha seu Formato</h3>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
-
-                  {/* Card 1 — Digital HD */}
-                  <div className="relative rounded-2xl border-2 border-primary/15 bg-primary/5 p-8 flex flex-col shadow-lg">
-                    <div className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap">
-                      <span className="bg-accent text-white text-[11px] font-bold uppercase tracking-widest px-5 py-1.5 rounded-full shadow-md">Mais Popular</span>
-                    </div>
-                    <div className="flex flex-col items-center text-center mb-6 mt-3">
-                      <Download className="w-8 h-8 text-primary/25 mb-4" />
-                      <h4 className="font-serif text-3xl text-primary mb-3">Retrato Digital HD</h4>
-                      <div className="flex items-baseline justify-center gap-2 mb-1">
-                        <span className="text-muted-foreground text-base line-through">R$ 49</span>
-                        <span className="flex items-end gap-1">
-                          <span className="text-primary text-2xl font-serif font-bold">R$</span>
-                          <span className="text-primary text-5xl font-serif font-bold">29</span>
+                {/* Lembrete da oferta — cupom estilo "ticket", mesma estrutura do RevivaFotos.
+                    Com BLACK_FRIDAY ligado fica preto e dourado; desligado, volta ao bege da marca. */}
+                {(() => {
+                  const bf = BLACK_FRIDAY;
+                  const urgent = timeLeft <= 5 * 60;
+                  const mm = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+                  const ss = String(timeLeft % 60).padStart(2, '0');
+                  const c = bf
+                    ? { bg: '#141414', title: '#ffffff', iconBg: '#C9A96E', iconInk: '#141414', line: 'rgba(201,169,110,0.45)', codeBg: '#262626', codeInk: '#e8d3a8', timerBg: '#C9A96E', timerInk: '#141414' }
+                    : { bg: '#efe8d8', title: '#2d2620', iconBg: '#2d2620', iconInk: '#efe8d8', line: 'rgba(45,38,32,0.3)', codeBg: '#ffffff', codeInk: '#6b6b6b', timerBg: '#2d2620', timerInk: '#faf8f4' };
+                  return (
+                    <div className="relative mb-5 rounded-2xl px-5 pt-4 pb-4 text-left overflow-hidden" style={{ background: c.bg }}>
+                      <p className="flex items-center gap-2.5 text-[15px] font-bold whitespace-nowrap" style={{ color: c.title }}>
+                        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" style={{ background: c.iconBg }}>
+                          <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
+                            <path d="M4 9 V6.5 A1.5 1.5 0 0 1 5.5 5 H18.5 A1.5 1.5 0 0 1 20 6.5 V9 a2 2 0 0 0 0 6 v2.5 A1.5 1.5 0 0 1 18.5 19 H5.5 A1.5 1.5 0 0 1 4 17.5 V15 a2 2 0 0 0 0-6 Z" fill={c.iconInk} />
+                            <path d="M9.2 14.8 L14.8 9.2" stroke={c.iconBg} strokeWidth="1.6" strokeLinecap="round" />
+                            <circle cx="9.6" cy="9.8" r="1.1" fill={c.iconBg} />
+                            <circle cx="14.4" cy="14.2" r="1.1" fill={c.iconBg} />
+                          </svg>
                         </span>
-                      </div>
-                      <div className="text-foreground/45 text-xs font-semibold uppercase tracking-widest mb-3">Expira em {formatTime(timeLeft)}</div>
-                      <p className="text-foreground/55 text-sm leading-relaxed">
-                        Download instantâneo em alta resolução — perfeito para compartilhar ou imprimir.
+                        {promo ? `Cupom ${COUPONS[promo].label} aplicado!` : bf ? 'Cupom Black Friday aplicado!' : 'Seu código promocional foi aplicado!'}
                       </p>
+
+                      {/* Divisor com os recortes de ticket nas laterais */}
+                      <div className="relative mt-3 mb-4">
+                        <div className="border-t" style={{ borderColor: c.line }} />
+                        <span className="absolute -left-[30px] top-1/2 -translate-y-1/2 h-5 w-5 rounded-full bg-white" />
+                        <span className="absolute -right-[30px] top-1/2 -translate-y-1/2 h-5 w-5 rounded-full bg-white" />
+                      </div>
+
+                      {/* Código + timer em uma linha */}
+                      <div className="flex items-stretch gap-3">
+                        <div className="flex-1 min-w-0 flex items-center gap-2 rounded-lg px-3.5 py-2.5 text-sm" style={{ background: c.codeBg, color: c.codeInk }}>
+                          <span>✓</span>
+                          <span className="truncate">{promo ? promo : bf ? 'BLACKFRIDAY' : 'retravium_1340'}</span>
+                        </div>
+                        {timeLeft > 0 ? (
+                          <div className="rounded-lg px-4 py-1.5 text-center min-w-[96px]" style={{ background: urgent ? '#b42318' : c.timerBg, color: urgent ? '#ffffff' : c.timerInk }}>
+                            <p className="font-bold text-xl leading-none tabular-nums">{mm} : {ss}</p>
+                            <p className="text-[8px] font-semibold uppercase tracking-wider mt-1">Minutos&nbsp;&nbsp;Segundos</p>
+                          </div>
+                        ) : (
+                          <div className="flex items-center rounded-lg px-4 text-sm font-semibold" style={{ background: '#b42318', color: '#ffffff' }}>
+                            Últimas horas
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="h-px bg-primary/10 mb-6" />
-                    <ul className="space-y-3 mb-7 flex-1">
-                      {["Sem marca d'água", 'Download instantâneo', 'Retrato em alta resolução', 'Perfeito para wallpaper', 'Foto de perfil', 'Postar e compartilhar'].map(item => (
-                        <li key={item} className={`flex items-center gap-3 text-base ${item === 'Perfeito para wallpaper' || item === 'Foto de perfil' || item === 'Postar e compartilhar' ? 'text-foreground/85 font-semibold' : 'text-foreground/65'}`}>
-                          <Check className="w-4 h-4 text-primary/40 flex-shrink-0" />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      onClick={() => openCheckout('Retrato Digital HD retravium', 29, false)}
-                      className="w-full py-4 bg-primary text-white font-sans font-bold text-sm uppercase tracking-widest rounded-xl text-center hover:bg-primary/90 transition-colors flex items-center justify-center gap-2 mb-3"
-                    >
-                      <Download className="w-4 h-4" />
-                      Comprar Agora
-                    </button>
-                    <div className="mt-1">
-                      <div className="h-px bg-primary/10 mb-4" />
-                      <p className="text-center text-foreground/40 text-sm mb-2">Quer mais estilos e retratos?</p>
+                  );
+                })()}
+
+                <div id="pacotes" className="space-y-3" role="radiogroup" aria-label="Escolha seu pacote">
+                  {livePacks.map(pack => {
+                    const active = selectedPackId === pack.id;
+                    return (
                       <button
-                        onClick={() => setPlansOpen(true)}
-                        className="w-full py-3 rounded-xl border border-primary/20 text-sm font-bold text-foreground/60 hover:border-primary/40 hover:text-foreground/80 transition-all duration-200 bg-transparent cursor-pointer"
+                        key={pack.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setSelectedPackId(pack.id)}
+                        className="relative w-full flex items-center justify-between gap-3 rounded-2xl bg-white px-5 py-4 text-left transition-colors duration-200"
+                        style={{ border: `2px solid ${active ? '#f87171' : 'rgba(45,38,32,0.1)'}` }}
                       >
-                        Ver Planos e Preços →
+                        {pack.badge && (
+                          <span
+                            className="absolute -top-3 right-4 text-[11px] font-bold uppercase px-3 py-0.5 rounded-full"
+                            style={pack.id === 3 ? { background: '#C9A96E', color: '#2d2620' } : { background: '#f87171', color: '#ffffff' }}
+                          >
+                            {pack.badge}
+                          </span>
+                        )}
+                        <span className="flex items-center gap-3 min-w-0">
+                          <span
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 text-[10px] text-white"
+                            style={active ? { borderColor: '#f87171', background: '#f87171' } : { borderColor: 'rgba(45,38,32,0.2)', background: '#ffffff' }}
+                          >
+                            {active && '✓'}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block font-bold leading-tight" style={{ color: '#2d2620' }}>{pack.name}</span>
+                            <span className="block text-[11px] mt-0.5" style={{ color: 'rgba(45,38,32,0.5)' }}>
+                              {pack.credits} {pack.credits > 1 ? 'retratos' : 'retrato'} em alta qualidade
+                            </span>
+                          </span>
+                        </span>
+                        <span className="text-right shrink-0">
+                          <span className="block text-[11px] line-through" style={{ color: 'rgba(45,38,32,0.4)' }}>R$ {pack.anchor}</span>
+                          <span className="block text-lg font-bold leading-tight" style={{ color: '#2d2620' }}>R$ {pack.price}</span>
+                          {pack.credits > 1 && (
+                            <span className="block text-[11px]" style={{ color: 'rgba(45,38,32,0.5)' }}>{pack.perUnit}</span>
+                          )}
+                        </span>
                       </button>
-                    </div>
-                  </div>
-
-                  {/* Card 2 — Fine Art */}
-                  <div className="relative rounded-2xl border-2 border-primary/15 bg-primary/5 p-8 flex flex-col shadow-lg">
-                    <div className="flex flex-col items-center text-center mb-6">
-                      <Package className="w-8 h-8 text-primary/25 mb-4" />
-                      <h4 className="font-serif text-3xl text-primary mb-3">Impressão Fine Art</h4>
-                      <div className="flex items-end justify-center gap-1 mb-3">
-                        <span className="text-primary text-2xl font-serif font-bold">R$</span>
-                        <span className="text-primary text-5xl font-serif font-bold">
-                          {SIZES.find(s => s.label === fineArtSize)?.fineArtPrice ?? 1}
-                        </span>
-                      </div>
-                      <p className="text-foreground/55 text-sm leading-relaxed">
-                        Impresso em papel museológico 300g com tintas resistentes à luz.
-                      </p>
-                    </div>
-                    <div className="mb-5">
-                      <label className="block text-xs font-bold text-foreground/50 uppercase tracking-widest mb-2">Escolha o Tamanho</label>
-                      <select
-                        value={fineArtSize}
-                        onChange={e => setFineArtSize(e.target.value)}
-                        className="w-full border-2 border-border rounded-xl px-4 py-3 text-sm text-primary bg-white focus:outline-none focus:border-primary/40 cursor-pointer"
-                      >
-                        {SIZES.map(s => <option key={s.label} value={s.label}>{s.label}</option>)}
-                      </select>
-                    </div>
-                    <div className="h-px bg-border mb-6" />
-                    <ul className="space-y-3 mb-7 flex-1">
-                      {['Papel archival qualidade museu', 'Tintas resistentes ao desbotamento', 'Feito para durar décadas'].map(item => (
-                        <li key={item} className="flex items-center gap-3 text-foreground/60 text-base">
-                          <Check className="w-4 h-4 text-primary/30 flex-shrink-0" />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="mb-3 flex items-center gap-3 p-3 rounded-xl bg-primary/5 border border-primary/10">
-                      <Truck className="w-6 h-6 text-primary/40 flex-shrink-0" />
-                      <div>
-                        <p className="text-base font-bold text-foreground/70">Frete Grátis</p>
-                        <p className="text-sm text-foreground/45">Entrega: 1–4 dias úteis</p>
-                      </div>
-                    </div>
-                    <p className="text-accent text-sm font-medium mb-4">+ Inclui download digital</p>
-                    <button
-                      onClick={() => openCheckout(`Impressão Fine Art retravium - ${fineArtSize}`, SIZES.find(s => s.label === fineArtSize)?.fineArtPrice ?? 1, true)}
-                      className="w-full py-4 border-2 border-primary text-primary font-sans font-bold text-sm uppercase tracking-widest rounded-xl text-center hover:bg-primary hover:text-white transition-colors"
-                    >
-                      Comprar Agora
-                    </button>
-                  </div>
-
-                  {/* Card 3 — Quadro em Tela */}
-                  <div className="relative rounded-2xl border-2 border-amber-300 bg-amber-50 p-8 flex flex-col shadow-lg">
-                    <div className="absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap">
-                      <span className="bg-amber-400 text-white text-[11px] font-bold uppercase tracking-widest px-5 py-1.5 rounded-full shadow-md">O Presente Perfeito</span>
-                    </div>
-                    <div className="flex flex-col items-center text-center mb-6 mt-3">
-                      <Package className="w-8 h-8 text-amber-500/50 mb-4" />
-                      <h4 className="font-serif text-3xl text-amber-900 mb-3">Quadro em Tela</h4>
-                      <div className="flex items-end justify-center gap-1 mb-3">
-                        <span className="text-amber-800 text-2xl font-serif font-bold">R$</span>
-                        <span className="text-amber-800 text-5xl font-serif font-bold">
-                          {SIZES.find(s => s.label === canvasSize)?.canvasPrice ?? 1}
-                        </span>
-                      </div>
-                      <p className="text-amber-900/60 text-sm leading-relaxed">
-                        Canvas premium em madeira — chega com moldura, pronto para pendurar.
-                      </p>
-                    </div>
-                    <div className="mb-4">
-                      <label className="block text-xs font-bold text-amber-700/60 uppercase tracking-widest mb-2">Escolha o Tamanho</label>
-                      <select
-                        value={canvasSize}
-                        onChange={e => setCanvasSize(e.target.value)}
-                        className="w-full border-2 border-amber-300 rounded-xl px-4 py-3 text-sm text-amber-900 bg-white focus:outline-none focus:border-amber-400 cursor-pointer"
-                      >
-                        {SIZES.map(s => <option key={s.label} value={s.label}>{s.label}</option>)}
-                      </select>
-                    </div>
-                    <div className="mb-4">
-                      <label className="block text-xs font-bold text-amber-700/60 uppercase tracking-widest mb-2">Escolha a Moldura</label>
-                      <select
-                        value={canvasFrame}
-                        onChange={e => setCanvasFrame(e.target.value)}
-                        className="w-full border-2 border-amber-300 rounded-xl px-4 py-3 text-sm text-amber-900 bg-white focus:outline-none focus:border-amber-400 cursor-pointer"
-                      >
-                        {['Preta de madeira', 'Branca de madeira', 'Tabaco de madeira', 'Natural de madeira'].map(f => (
-                          <option key={f} value={f}>{f}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="h-px bg-amber-200 mb-6" />
-                    <ul className="space-y-3 mb-7 flex-1">
-                      {['Pronto para pendurar', 'Tela de algodão premium', 'Suporte incluso'].map(item => (
-                        <li key={item} className="flex items-center gap-3 text-amber-900/70 text-base font-semibold">
-                          <Check className="w-4 h-4 text-amber-500 flex-shrink-0" />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="mb-3 flex items-center gap-3 p-3 rounded-xl bg-amber-100 border border-amber-200">
-                      <Truck className="w-6 h-6 text-amber-500 flex-shrink-0" />
-                      <div>
-                        <p className="text-base font-bold text-amber-900/70">Frete Grátis</p>
-                        <p className="text-sm text-amber-900/45">Entrega: 1–4 dias úteis</p>
-                      </div>
-                    </div>
-                    <p className="text-amber-600 text-sm font-medium mb-4">+ Inclui download digital</p>
-                    <button
-                      onClick={() => openCheckout(`Quadro em Tela retravium - ${canvasSize} - Moldura: ${canvasFrame}`, SIZES.find(s => s.label === canvasSize)?.canvasPrice ?? 1, true)}
-                      className="w-full py-4 bg-amber-500 text-white font-sans font-bold text-sm uppercase tracking-widest rounded-xl text-center hover:bg-amber-600 transition-colors"
-                    >
-                      Comprar Agora
-                    </button>
-                  </div>
-
+                    );
+                  })}
                 </div>
+
+                <button
+                  ref={finalCtaRef}
+                  onClick={() => openCheckout(selectedPackId)}
+                  className="w-full mt-5 py-4 rounded-xl font-sans font-bold text-sm uppercase tracking-widest text-white transition-opacity hover:opacity-90 shadow-md flex items-center justify-center gap-2"
+                  style={{ background: '#C9A96E' }}
+                >
+                  <Lock className="w-4 h-4" />
+                  Liberar meu retrato · R$ {livePacks.find(p => p.id === selectedPackId)?.price}
+                </button>
+
+                {/* Garantia + métodos de pagamento — mesmo bloco do RevivaFotos */}
+                <p className="mt-3 flex items-center justify-center gap-1.5 text-xs font-semibold" style={{ color: '#2d2620' }}>
+                  <span className="text-green-600">✓</span>
+                  Compra segura e 7 dias de garantia de reembolso
+                </p>
+                <div className="mt-4 flex justify-center items-center gap-2.5">
+                  <span className="inline-flex items-center justify-center h-9 min-w-[52px] px-3 rounded-xl" style={{ background: '#EEEBE3' }}>
+                    <svg viewBox="0 0 32 32" className="h-5 w-5" aria-hidden="true">
+                      <rect x="9" y="9" width="14" height="14" rx="3.5" transform="rotate(45 16 16)" fill="#32BCAD" />
+                    </svg>
+                    <span className="ml-1 text-sm font-bold" style={{ color: '#32BCAD' }}>Pix</span>
+                  </span>
+                  <img src={visaLogo} alt="Visa" className="h-9" />
+                  <img src={mastercardLogo} alt="Mastercard" className="h-9" />
+                </div>
+                <div className="mb-14" />
               </motion.div>
+
+              {/* Carrossel automático de exemplos — largura total */}
+              <div className="mt-6 md:mt-10 -mx-4">
+                <h2 className="font-serif text-2xl md:text-4xl text-center px-6 leading-snug" style={{ color: '#2d2620' }}>
+                  Famílias que já eternizaram quem amam
+                </h2>
+                <p className="mt-3 text-center text-sm px-6" style={{ color: 'rgba(45,38,32,0.55)' }}>
+                  Retratos criados pela retravium a partir de fotos simples do celular
+                </p>
+                <div className="mt-8 md:mt-10 overflow-hidden">
+                  <div className="flex w-max gap-4 md:gap-6 animate-marquee">
+                    {[0, 1].map(dup =>
+                      FINAL_SHOWCASE.map((img, i) => (
+                        <div
+                          key={`${dup}-${i}`}
+                          className="relative w-56 sm:w-72 lg:w-96 aspect-square rounded-2xl overflow-hidden shrink-0 shadow-lg"
+                          style={{ background: '#efe8d8' }}
+                          aria-hidden={dup === 1}
+                        >
+                          {img
+                            ? <img src={img} alt="" className="w-full h-full object-cover" draggable={false} />
+                            : <div className="w-full h-full flex items-center justify-center text-xs uppercase tracking-widest" style={{ color: 'rgba(45,38,32,0.35)' }}>Exemplo {i + 1}</div>}
+                        </div>
+                      )),
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Depoimentos */}
+              <div className="mt-14 md:mt-24 mb-20 max-w-3xl mx-auto">
+                <h2 className="font-serif text-2xl md:text-4xl text-center leading-snug" style={{ color: '#2d2620' }}>
+                  O que nossos clientes dizem
+                  <br className="hidden sm:block" /> sobre seus retratos
+                </h2>
+                <div className="mt-6 flex flex-col gap-4">
+                  {FINAL_REVIEWS.map(r => (
+                    <div key={r.name} className="rounded-2xl p-5 flex gap-4 text-left items-stretch" style={{ background: '#f3ede3' }}>
+                      <div className="w-24 min-h-[96px] self-stretch rounded-xl shrink-0 overflow-hidden" style={{ background: '#e6dccb' }}>
+                        {r.photo && <img src={r.photo} alt={r.name} className="w-full h-full object-cover object-top" />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-base font-semibold" style={{ color: '#2d2620' }}>{r.name}</p>
+                            <p className="text-xs" style={{ color: 'rgba(45,38,32,0.5)' }}>{r.city}</p>
+                          </div>
+                          <span className="flex gap-0.5 text-sm leading-none" style={{ color: '#C9A96E' }}>
+                            {[0, 1, 2, 3, 4].map(n => <span key={n}>★</span>)}
+                          </span>
+                        </div>
+                        <p className="mt-2 text-sm italic" style={{ color: '#2d2620' }}>{r.text}</p>
+                        <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold" style={{ color: '#2d2620' }}>
+                          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-sky-500 text-white text-[9px]">✓</span>
+                          Cliente verificado
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* ── Prova social ── */}
@@ -1961,6 +2200,29 @@ export default function Home() {
       </AnimatePresence>
 
 
+      {/* ── CTA FIXO DA PÁGINA FINAL ── */}
+      {resultScreenOpen && showStickyCta && !checkoutOpen && (
+        <div className="fixed bottom-4 left-0 right-0 z-[70] px-4">
+          {timeLeft > 0 && (
+            <p className="mx-auto mb-2 w-fit flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold shadow-sm"
+               style={BLACK_FRIDAY
+                 ? { background: '#141414', color: timeLeft <= 5 * 60 ? '#ff7b6e' : '#e8d3a8' }
+                 : timeLeft <= 5 * 60 ? { background: '#fdecea', color: '#b42318' } : { background: '#fdf3e7', color: '#8a5a14' }}>
+              <Clock className="w-3.5 h-3.5" />
+              {BLACK_FRIDAY ? 'Black Friday termina em' : 'Desconto expira em'} <span className="tabular-nums font-bold">{formatTime(timeLeft)}</span>
+            </p>
+          )}
+          <button
+            onClick={() => openCheckout(selectedPackId)}
+            className="mx-auto w-full max-w-md py-4 rounded-full font-sans font-bold text-sm uppercase tracking-widest text-white shadow-lg transition-opacity hover:opacity-90 flex items-center justify-center gap-2"
+            style={{ background: '#C9A96E' }}
+          >
+            <Lock className="w-4 h-4" />
+            Liberar meu retrato · R$ {livePacks.find(p => p.id === selectedPackId)?.price}
+          </button>
+        </div>
+      )}
+
       {/* ── MODAL DE CHECKOUT ── */}
       <AnimatePresence>
         {checkoutOpen && (
@@ -1987,7 +2249,7 @@ export default function Home() {
                   {checkoutStep === 'form' && checkoutFormPage > 1 ? (
                     <button
                       onClick={() => {
-                        setCheckoutFormPage((checkoutFormPage - 1) as 1 | 2 | 3);
+                        setCheckoutFormPage(checkoutFormPage - 1);
                         setCheckoutError('');
                       }}
                       className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-800 transition-colors font-medium"
@@ -2064,9 +2326,7 @@ export default function Home() {
                 <div className="mx-5 mt-3 mb-1 flex-shrink-0">
                   <div className="flex items-start gap-3 px-4 py-3 rounded-xl" style={{ background: '#faf8f4', border: '1px solid #efe8d8' }}>
                     <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5" style={{ background: 'rgba(201,169,110,0.15)' }}>
-                      {checkoutProduct?.isPhysical
-                        ? <Package className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: '#C9A96E' }} />
-                        : <Download className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: '#C9A96E' }} />}
+                      <Download className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: '#C9A96E' }} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs sm:text-sm font-medium text-gray-600 leading-relaxed">{checkoutProduct?.description}</p>
@@ -2081,7 +2341,7 @@ export default function Home() {
                 <div className="px-5 py-5">
 
                   {/* ETAPA 1 — Identificação */}
-                  {checkoutStep === 'form' && checkoutFormPage === 1 && (
+                  {checkoutStep === 'form' && currentCheckoutPage === 'dados' && (
                     <div className="space-y-4">
                       <div>
                         <h2 className="text-lg sm:text-2xl font-serif text-gray-900">Identifique-se</h2>
@@ -2126,106 +2386,11 @@ export default function Home() {
                           />
                         </div>
                       </div>
+
                     </div>
                   )}
 
-                  {/* ETAPA 2 — Entrega (só físico) */}
-                  {checkoutStep === 'form' && checkoutFormPage === 2 && checkoutProduct?.isPhysical && (
-                    <div className="space-y-4">
-                      <div>
-                        <h2 className="text-lg sm:text-2xl font-serif text-gray-900">Entrega</h2>
-                        <p className="text-sm sm:text-base text-gray-400 mt-0.5">Para onde enviamos seu quadro?</p>
-                      </div>
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">CEP</label>
-                            <input
-                              value={form.cep}
-                              onChange={e => setForm(f => ({ ...f, cep: e.target.value }))}
-                              onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
-                              onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; handleCepBlur(e.currentTarget.value); }}
-                              className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
-                              placeholder="00000-000" maxLength={9}
-                            />
-                            {cepLoading && <p className="text-xs text-gray-400 mt-1">Buscando...</p>}
-                          </div>
-                          <div>
-                            <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">Número</label>
-                            <input
-                              value={form.number}
-                              onChange={e => setForm(f => ({ ...f, number: e.target.value }))}
-                              onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
-                              onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; }}
-                              className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
-                              placeholder="123"
-                            />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">Rua</label>
-                          <input
-                            value={form.street}
-                            onChange={e => setForm(f => ({ ...f, street: e.target.value }))}
-                            onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
-                            onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; }}
-                            className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
-                            placeholder="Preenchido pelo CEP"
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">Bairro</label>
-                            <input
-                              value={form.neighborhood}
-                              onChange={e => setForm(f => ({ ...f, neighborhood: e.target.value }))}
-                              onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
-                              onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; }}
-                              className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
-                              placeholder="Centro"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">Complemento</label>
-                            <input
-                              value={form.complement}
-                              onChange={e => setForm(f => ({ ...f, complement: e.target.value }))}
-                              onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
-                              onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; }}
-                              className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
-                              placeholder="Apto (opcional)"
-                            />
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">Cidade</label>
-                            <input
-                              value={form.city}
-                              onChange={e => setForm(f => ({ ...f, city: e.target.value }))}
-                              onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
-                              onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; }}
-                              className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
-                              placeholder="São Paulo"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">Estado</label>
-                            <input
-                              value={form.state}
-                              onChange={e => setForm(f => ({ ...f, state: e.target.value }))}
-                              onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
-                              onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; }}
-                              className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
-                              placeholder="SP" maxLength={2}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ETAPA PAGAMENTO — página 2 (digital) ou 3 (físico) */}
+                  {/* ETAPA 2 — Pagamento */}
                   {checkoutStep === 'form' && checkoutIsLastPage && (
                     <div className="space-y-4">
                       <div>
@@ -2336,19 +2501,17 @@ export default function Home() {
                               />
                             </div>
                           </div>
-                          {!checkoutProduct?.isPhysical && (
-                            <div>
-                              <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">Telefone</label>
-                              <input
-                                value={form.phone}
-                                onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
-                                onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
-                                onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; }}
-                                className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
-                                placeholder="(11) 99999-9999"
-                              />
-                            </div>
-                          )}
+                          <div>
+                            <label className="block text-sm sm:text-base font-medium text-gray-700 mb-1.5">Telefone</label>
+                            <input
+                              value={form.phone}
+                              onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+                              onFocus={e => { e.currentTarget.style.borderColor = '#C9A96E'; e.currentTarget.style.boxShadow = '0 0 0 3px rgba(201,169,110,0.12)'; }}
+                              onBlur={e => { e.currentTarget.style.borderColor = '#e5e7eb'; e.currentTarget.style.boxShadow = 'none'; }}
+                              className="w-full border border-gray-200 rounded-xl px-4 py-3.5 sm:py-4 text-base sm:text-lg outline-none transition-all"
+                              placeholder="(11) 99999-9999"
+                            />
+                          </div>
                         </div>
                       )}
 
@@ -2420,23 +2583,13 @@ export default function Home() {
                       <div>
                         <p className="font-serif text-2xl mb-2" style={{ color: '#2d2620' }}>Pagamento Aprovado! 🎉</p>
                         <p className="text-sm leading-relaxed" style={{ color: '#7a6a5a' }}>
-                          {checkoutProduct?.isPhysical
-                            ? 'Seu quadro está sendo preparado e em breve será enviado para entrega.'
+                          {serverOrder && !generatedImage
+                            ? 'Estamos criando o seu retrato agora. Ele chega no seu WhatsApp em instantes — você já pode fechar esta página, a entrega é automática.'
                             : packCredits > 0
                               ? `Seu 1º retrato está pronto. Você ainda tem ${packCredits} retrato${packCredits > 1 ? 's' : ''} no seu pack!`
                               : 'Seu retrato está pronto! Estamos enviando para seu WhatsApp.'}
                         </p>
                       </div>
-
-                      {/* Aviso produto físico */}
-                      {checkoutProduct?.isPhysical && (
-                        <div className="w-full rounded-2xl p-4 text-left space-y-1" style={{ background: '#fdf6ec', border: '1px solid #e8d5b0' }}>
-                          <p className="font-semibold text-sm" style={{ color: '#8a6a2a' }}>📦 Pedido de impressão recebido</p>
-                          <p className="text-xs leading-relaxed" style={{ color: '#7a6a5a' }}>
-                            Seu retrato digital está pronto abaixo. O quadro impresso será produzido e enviado para o endereço informado no prazo de 1–7 dias úteis. Você receberá atualizações no WhatsApp.
-                          </p>
-                        </div>
-                      )}
 
                       {generatedImage ? (
                         <motion.div
@@ -2460,6 +2613,10 @@ export default function Home() {
                         >
                           <Check className="w-10 h-10" style={{ color: '#C9A96E' }} />
                         </motion.div>
+                      )}
+
+                      {serverOrder && !generatedImage && (
+                        <p className="text-xs animate-pulse" style={{ color: '#8a6a2a' }}>⏳ Criando seu retrato…</p>
                       )}
 
                       {generatedImage && (
@@ -2584,7 +2741,7 @@ export default function Home() {
                 <div className="flex-shrink-0 px-5 pt-3 pb-6 border-t border-gray-100 space-y-3 bg-white">
                   <button
                     onClick={() => {
-                      if (checkoutFormPage === 1) {
+                      if (currentCheckoutPage === 'dados') {
                         if (!form.name.trim()) { setCheckoutError('Informe seu nome completo.'); return; }
                         const cpfDigits = form.cpf.replace(/\D/g, '');
                         if (cpfDigits.length !== 11) { setCheckoutError('CPF inválido — deve ter 11 dígitos.'); return; }
@@ -2593,7 +2750,8 @@ export default function Home() {
                         setCheckoutError('');
                       }
                       if (!checkoutIsLastPage) {
-                        setCheckoutFormPage((checkoutFormPage + 1) as 1 | 2 | 3);
+                        setCheckoutError('');
+                        setCheckoutFormPage(checkoutFormPage + 1);
                       } else {
                         handlePayment();
                       }
@@ -2630,161 +2788,6 @@ export default function Home() {
                 </div>
               )}
 
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── MODAL DE PLANOS ── */}
-      <AnimatePresence>
-        {plansOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[110] flex items-center justify-center p-4 sm:p-6"
-            style={{ background: 'rgba(0,0,0,0.55)' }}
-            onClick={() => setPlansOpen(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 20 }}
-              transition={{ duration: 0.28, ease: 'easeOut' }}
-              className="w-full max-w-5xl rounded-2xl shadow-2xl bg-white overflow-y-auto"
-              style={{ maxHeight: '92vh' }}
-              onClick={e => e.stopPropagation()}
-            >
-              {/* Header */}
-              <div className="flex items-center justify-between px-8 pt-6 pb-5 border-b border-gray-100">
-                <div>
-                  <span className="font-serif text-2xl italic" style={{ color: '#C9A96E' }}>retravium</span>
-                  <p className="text-gray-400 text-xs mt-0.5 font-medium tracking-wide">Escolha seu pacote</p>
-                </div>
-                <button onClick={() => setPlansOpen(false)} className="text-gray-300 hover:text-gray-600 transition-colors p-1.5 rounded-xl hover:bg-gray-50">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Title */}
-              <div className="px-8 pt-7 pb-2 text-center">
-                <h2 className="font-serif text-3xl sm:text-4xl italic text-gray-900 leading-tight">Mais retratos, mais memórias</h2>
-                <p className="text-gray-400 text-sm sm:text-base mt-2">Quanto mais retratos, menor o preço por unidade</p>
-              </div>
-
-              {/* Cards */}
-              <div className="px-6 sm:px-8 pb-8 pt-7">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-
-                  {/* ── Digital Pack ── */}
-                  <div className="rounded-2xl p-7 flex flex-col" style={{ background: '#faf8f4', border: '2px solid #efe8d8' }}>
-                    {/* spacer to align vertically with badged cards */}
-                    <div className="h-9 mb-4" />
-                    {/* Centered name + price block */}
-                    <div className="text-center mb-6">
-                      <p className="font-serif text-2xl text-gray-800 mb-3">Digital Pack</p>
-                      <div className="flex items-end justify-center gap-1 mb-2">
-                        <span className="text-gray-500 text-xl font-serif font-bold mt-1">R$</span>
-                        <span className="text-gray-900 font-serif font-bold leading-none" style={{ fontSize: '56px', lineHeight: 1 }}>29</span>
-                      </div>
-                      <p className="text-gray-400 text-sm">R$ 29 por retrato</p>
-                    </div>
-                    <div className="h-px bg-gray-200 mb-6" />
-                    <ul className="space-y-3.5 mb-8 flex-1">
-                      {["1 retrato artístico HD", "Download instantâneo", "Sem marca d'água", "Estilo clássico ou íntimo"].map(item => (
-                        <li key={item} className="flex items-center gap-3 text-gray-600 text-sm">
-                          <Check className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#C9A96E' }} />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      onClick={() => { setPlansOpen(false); openCheckout('Retrato Digital HD retravium', 29, false); }}
-                      className="w-full py-4 rounded-xl font-bold text-sm transition-all duration-200 border-2 border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white"
-                    >
-                      Começar →
-                    </button>
-                  </div>
-
-                  {/* ── Starter Pack — MAIS POPULAR ── */}
-                  <div className="rounded-2xl p-7 flex flex-col bg-white" style={{ border: '2px solid #C9A96E', boxShadow: '0 8px 48px rgba(201,169,110,0.18)' }}>
-                    <div className="flex justify-center mb-4">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.18em] px-5 py-2 rounded-full text-white shadow-md" style={{ background: '#C9A96E' }}>
-                        ★ Mais Popular
-                      </span>
-                    </div>
-                    {/* Centered name + price block */}
-                    <div className="text-center mb-6">
-                      <p className="font-serif text-2xl text-gray-800 mb-3">Starter Pack</p>
-                      <div className="flex items-end justify-center gap-1 mb-2">
-                        <span className="text-gray-500 text-xl font-serif font-bold mt-1">R$</span>
-                        <span className="text-gray-900 font-serif font-bold leading-none" style={{ fontSize: '56px', lineHeight: 1 }}>39</span>
-                      </div>
-                      <div className="flex items-center justify-center gap-2">
-                        <span className="text-gray-400 text-sm line-through">R$ 87</span>
-                        <span className="text-sm font-semibold" style={{ color: '#C9A96E' }}>economize R$ 48</span>
-                      </div>
-                      <p className="text-gray-400 text-sm mt-0.5">R$ 13 por retrato</p>
-                    </div>
-                    <div className="h-px mb-6" style={{ background: '#efe8d8' }} />
-                    <ul className="space-y-3.5 mb-8 flex-1">
-                      {["3 retratos artísticos HD", "Estilos diferentes em cada um", "Downloads instantâneos", "Todos sem marca d'água", "Preto e branco ou Colorido"].map(item => (
-                        <li key={item} className="flex items-center gap-3 text-gray-600 text-sm">
-                          <Check className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#C9A96E' }} />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      onClick={() => { setPlansOpen(false); openCheckout('Pack Família — 3 Retratos HD retravium', 39, false); }}
-                      className="w-full py-4 rounded-xl font-bold text-sm transition-all duration-200 hover:opacity-90 shadow-md text-white"
-                      style={{ background: '#C9A96E' }}
-                    >
-                      Escolher Starter Pack →
-                    </button>
-                  </div>
-
-                  {/* ── Studio Pack — MELHOR VALOR ── */}
-                  <div className="rounded-2xl p-7 flex flex-col" style={{ background: '#faf8f4', border: '2px solid #efe8d8' }}>
-                    <div className="flex justify-center mb-4">
-                      <span className="text-[11px] font-bold uppercase tracking-[0.18em] px-5 py-2 rounded-full text-gray-600 bg-white border border-gray-300">
-                        Melhor Valor
-                      </span>
-                    </div>
-                    {/* Centered name + price block */}
-                    <div className="text-center mb-6">
-                      <p className="font-serif text-2xl text-gray-800 mb-3">Studio Pack</p>
-                      <div className="flex items-end justify-center gap-1 mb-2">
-                        <span className="text-gray-500 text-xl font-serif font-bold mt-1">R$</span>
-                        <span className="text-gray-900 font-serif font-bold leading-none" style={{ fontSize: '56px', lineHeight: 1 }}>79</span>
-                      </div>
-                      <div className="flex items-center justify-center gap-2">
-                        <span className="text-gray-400 text-sm line-through">R$ 174</span>
-                        <span className="text-sm font-semibold" style={{ color: '#C9A96E' }}>economize 55%</span>
-                      </div>
-                      <p className="text-gray-400 text-sm mt-0.5">R$ 13,17 por retrato</p>
-                    </div>
-                    <div className="h-px bg-gray-200 mb-6" />
-                    <ul className="space-y-3.5 mb-8 flex-1">
-                      {["6 retratos artísticos HD", "Perfeito para toda a família", "Todos os estilos disponíveis", "Todos sem marca d'água", "Preto e branco ou Colorido", "Prioridade no atendimento"].map(item => (
-                        <li key={item} className="flex items-center gap-3 text-gray-600 text-sm">
-                          <Check className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#C9A96E' }} />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                    <button
-                      onClick={() => { setPlansOpen(false); openCheckout('Pack Memórias — 6 Retratos HD retravium', 79, false); }}
-                      className="w-full py-4 rounded-xl font-bold text-sm transition-all duration-200 border-2 border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white"
-                    >
-                      Escolher Studio Pack →
-                    </button>
-                  </div>
-
-                </div>
-
-                <p className="text-center text-gray-400 text-xs mt-6">Download instantâneo · Pagamento 100% seguro via AppMax</p>
-              </div>
             </motion.div>
           </motion.div>
         )}
@@ -2848,6 +2851,11 @@ export default function Home() {
                     >
                       {portrait ? (
                         <img src={portrait} alt={`Retrato ${i + 1}`} className="w-full h-full object-cover" />
+                      ) : (packResume && packStatuses[i] && packStatuses[i] !== 'empty') ? (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-3" style={{ background: '#efe7d8' }}>
+                          <div className="w-9 h-9 rounded-full border-4 border-t-transparent animate-spin" style={{ borderColor: '#C9A96E', borderTopColor: 'transparent' }} />
+                          <p className="text-xs font-semibold" style={{ color: '#6b5530' }}>Criando o retrato {i + 1}…</p>
+                        </div>
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-foreground/30">
                           <div className="w-12 h-12 rounded-full border-2 border-dashed border-foreground/20 flex items-center justify-center">
@@ -2872,7 +2880,7 @@ export default function Home() {
                           <Download className="w-4 h-4" />
                           Baixar
                         </a>
-                        {(packRegens[i] ?? 0) < 1 && (
+                        {!packResume && (packRegens[i] ?? 0) < 1 && (
                           <button
                             onClick={() => {
                               setPackRegens(prev => { const r = [...prev]; r[i] = (r[i] ?? 0) + 1; return r; });
@@ -2884,6 +2892,8 @@ export default function Home() {
                           </button>
                         )}
                       </div>
+                    ) : (packResume && packStatuses[i] && packStatuses[i] !== 'empty') ? (
+                      <p className="text-xs text-center font-medium" style={{ color: '#8a6a2a' }}>📲 Chega no seu WhatsApp quando ficar pronto</p>
                     ) : (
                       <button
                         onClick={() => handleNextPortrait(i)}
@@ -2897,8 +2907,13 @@ export default function Home() {
                 ))}
               </div>
 
+              {packResume && (
+                <div className="mt-10 p-5 rounded-2xl text-center text-sm" style={{ background: '#fdf6ec', border: '1px solid #e8d5b0', color: '#6b5530' }}>
+                  📲 Cada retrato chega no seu WhatsApp assim que fica pronto — não precisa esperar aqui.
+                </div>
+              )}
               {/* Botão WhatsApp — sempre visível, bloqueado até completar */}
-              <div className="mt-10 p-6 rounded-2xl border-2 space-y-4" style={{ borderColor: packPortraits.every(Boolean) ? '#C9A96E' : '#e5e7eb', background: 'white' }}>
+              {!packResume && <div className="mt-10 p-6 rounded-2xl border-2 space-y-4" style={{ borderColor: packPortraits.every(Boolean) ? '#C9A96E' : '#e5e7eb', background: 'white' }}>
                 {packPortraits.every(Boolean)
                   ? <p className="font-serif text-xl text-gray-900 text-center">🎉 Pack completo! Receba tudo no WhatsApp.</p>
                   : <p className="text-sm text-gray-400 text-center">Gere todos os retratos para receber no WhatsApp<br/>({packPortraits.filter(Boolean).length}/{packTotal} prontos)</p>
@@ -2951,15 +2966,190 @@ export default function Home() {
                         : `📲 Receber todos no WhatsApp (${packPortraits.filter(Boolean).length}/${packTotal})`}
                   </button>
                 )}
-              </div>
+              </div>}
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
+      {packResumeError && !packResume && (
+        <div className="fixed top-0 left-0 right-0 z-[80] px-4 py-2.5 text-center text-sm font-semibold text-white" style={{ background: '#b91c1c' }}>{packResumeError}</div>
+      )}
+
+      {/* ── PEDIDO CONFIRMADO — página dedicada pós-pagamento ── */}
+      <AnimatePresence>
+        {orderPageOpen && (() => {
+          const sample = 'https://picsum.photos/seed/r1/600/800';
+          const slotView = orderSlot !== null;
+          const img = devOrderState === 'ready' ? sample : devOrderState === 'loading' ? null : (slotView ? packPortraits[orderSlot!] : generatedImage);
+          const blurSrc = faceSlots.find(s => s.preview)?.preview || sample;
+          const sent = devOrderState === 'ready' ? true : (devOrderState === 'loading' ? false : (slotView ? packStatuses[orderSlot!] === 'delivered' : whatsappStatus === 'sent'));
+          const firstName = (form.name || '').trim().split(' ')[0];
+          const nextSlot = Math.max(1, packPortraits.findIndex(p => !p));
+          const serverPack = !!(serverOrder || packResume);
+          const emptyCount = packStatuses.filter(st => st === 'empty').length;
+          const extrasLeft = serverPack ? (packStatuses.length ? emptyCount : (serverOrder ? selectedPack.credits - 1 : 0)) : packCredits;
+          return (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.4 }}
+              className="fixed inset-0 z-[90] overflow-y-auto"
+              style={{ background: '#faf8f4' }}
+            >
+              <main className="max-w-lg mx-auto px-5 py-10 text-center">
+                <p className="font-serif text-2xl md:text-3xl" style={{ color: '#2d2620' }}>
+                  {slotView ? (img ? `Retrato ${orderSlot! + 1} de ${packTotal} pronto! 🎉` : `Retrato ${orderSlot! + 1} de ${packTotal} a caminho! ✨`) : <>Pedido confirmado{firstName ? `, ${firstName}` : ''}! 🎉</>}
+                </p>
+                <p className="mt-2 text-sm" style={{ color: '#7a6a5a' }}>
+                  {img ? 'Seu retrato está pronto.' : 'Estamos criando o seu retrato. Pode fechar esta página: ele chega no seu WhatsApp.'}
+                </p>
+
+                {/* Imagem: borrada enquanto o retrato não fica pronto */}
+                <div className="mt-8 flex justify-center">
+                  <div className="relative w-64 sm:w-80 rounded-2xl overflow-hidden shadow-xl" style={{ background: '#efe7d8' }}>
+                    {img ? (
+                      <motion.img
+                        key="ready"
+                        initial={{ opacity: 0, filter: 'blur(16px)' }}
+                        animate={{ opacity: 1, filter: 'blur(0px)' }}
+                        transition={{ duration: 0.8 }}
+                        src={img}
+                        alt="Seu retrato"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <img src={blurSrc} alt="" className="w-full h-full object-cover blur-xl scale-110 select-none pointer-events-none" />
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3" style={{ background: 'rgba(250,248,244,0.35)' }}>
+                          <div className="w-9 h-9 rounded-full border-4 border-t-transparent animate-spin" style={{ borderColor: '#C9A96E', borderTopColor: 'transparent' }} />
+                          <span className="text-xs font-semibold tracking-wide" style={{ color: '#6b5530' }}>Criando seu retrato…</span>
+                        </div>
+                      </>
+                    )}
+                    {img && (
+                      <div className="absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center shadow-md" style={{ background: '#C9A96E' }}>
+                        <Check className="w-4 h-4 text-white" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {img && (
+                  <a
+                    href={img}
+                    download="retrato-retravium.png"
+                    className="mt-8 w-full py-4 rounded-2xl font-bold text-base text-white shadow-lg flex items-center justify-center gap-2"
+                    style={{ background: '#C9A96E' }}
+                  >
+                    <Download className="w-5 h-5" />
+                    Baixar Retrato
+                  </a>
+                )}
+
+                {/* WhatsApp de entrega — com opção de trocar o número */}
+                <div className="mt-6 w-full rounded-2xl px-4 py-4 text-center" style={{ background: '#fdf6ec', border: '1px solid #e8d5b0' }}>
+                  <p className="text-sm font-semibold" style={{ color: '#2d2620' }}>
+                    {sent ? '✅ Enviado para o WhatsApp' : '📲 Vai chegar no WhatsApp'}
+                  </p>
+                  <p className="text-lg font-bold mt-0.5" style={{ color: '#6b5530' }}>{form.phone || '(11) 99999-9999'}</p>
+                  {!showOrderRetry ? (
+                    <button
+                      onClick={() => { setOrderPhoneInput(''); setOrderPhoneMsg(''); setShowOrderRetry(true); }}
+                      className="mt-3 w-full py-3 rounded-xl font-bold text-sm border-2 bg-white"
+                      style={{ color: '#6b5530', borderColor: '#C9A96E' }}
+                    >
+                      Trocar telefone e enviar
+                    </button>
+                  ) : (
+                    <div className="mt-3 space-y-2 text-left">
+                      <p className="text-xs font-medium" style={{ color: '#7a6a5a' }}>Novo número de WhatsApp:</p>
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        autoFocus
+                        placeholder="(11) 99999-9999"
+                        className="w-full border rounded-xl px-4 py-3 text-base outline-none bg-white"
+                        style={{ borderColor: '#e8d5b0' }}
+                        value={orderPhoneInput}
+                        onChange={e => setOrderPhoneInput(e.target.value)}
+                      />
+                      <button
+                        onClick={changeOrderPhone}
+                        disabled={orderPhoneBusy}
+                        className="w-full py-3 rounded-xl font-bold text-sm text-white disabled:opacity-60"
+                        style={{ background: '#25D366' }}
+                      >
+                        {orderPhoneBusy ? 'Enviando…' : '📲 Enviar para este número'}
+                      </button>
+                      <button onClick={() => setShowOrderRetry(false)} className="w-full text-xs text-gray-400">Cancelar</button>
+                    </div>
+                  )}
+                  {orderPhoneMsg && <p className="mt-2 text-xs" style={{ color: '#6b5530' }}>{orderPhoneMsg}</p>}
+                </div>
+
+                {serverPack && packTotal > 1 && (
+                  <div className="mt-8 rounded-2xl p-4 text-center" style={{ background: '#fdf6ec', border: '1px solid #e8d5b0' }}>
+                    <p className="text-sm font-semibold" style={{ color: '#6b5530' }}>
+                      {extrasLeft > 0
+                        ? `Você ainda tem ${extrasLeft} retrato${extrasLeft > 1 ? 's' : ''} no seu pacote!`
+                        : '🎉 Você já usou todos os retratos do seu pacote!'}
+                    </p>
+                    {extrasLeft > 0 && !slotView && <p className="text-xs mt-1" style={{ color: '#8a6a2a' }}>Mandamos o link no seu WhatsApp pra você criar quando quiser.</p>}
+                    <button
+                      onClick={() => { setOrderPageOpen(false); setOrderSlot(null); setPackScreenOpen(true); if (packResume) fetchPack(packResume); }}
+                      className="mt-3 w-full py-3 rounded-xl font-bold text-sm text-white"
+                      style={{ background: '#C9A96E' }}
+                    >
+                      {extrasLeft > 0 ? 'Ver meu pack e criar o próximo →' : 'Ver meu pack →'}
+                    </button>
+                  </div>
+                )}
+                {!serverPack && extrasLeft > 0 && (
+                  <div className="mt-8 rounded-2xl p-4 text-center" style={{ background: '#fdf6ec', border: '1px solid #e8d5b0' }}>
+                    <p className="text-sm font-semibold" style={{ color: '#6b5530' }}>
+                      Você ainda tem {extrasLeft} retrato{extrasLeft > 1 ? 's' : ''} no seu pacote!
+                    </p>
+                    <button
+                      onClick={() => { setOrderPageOpen(false); handleNextPortrait(nextSlot); }}
+                      className="mt-3 w-full py-3 rounded-xl font-bold text-sm text-white"
+                      style={{ background: '#C9A96E' }}
+                    >
+                      Criar próximo retrato →
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  onClick={() => { setOrderPageOpen(false); setDevOrderState(null); if (slotView) { setOrderSlot(null); setPackScreenOpen(true); } }}
+                  className="mt-6 w-full py-3 rounded-2xl font-bold text-sm text-gray-500 border border-gray-200"
+                >
+                  {slotView ? 'Voltar ao meu pack' : 'Fechar'}
+                </button>
+              </main>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
       {/* ── DEV ONLY: simulador de pós-pagamento ── */}
       {import.meta.env.DEV && (
         <div className="fixed bottom-4 left-4 z-[999] flex flex-col gap-2">
+          <button
+            onClick={() => { setDevOrderState('loading'); setOrderPageOpen(true); }}
+            className="px-3 py-2 rounded-lg text-xs font-bold text-white shadow-lg"
+            style={{ background: '#16a34a' }}
+          >
+            🧪 Pedido (criando)
+          </button>
+          <button
+            onClick={() => { setDevOrderState('ready'); setOrderPageOpen(true); }}
+            className="px-3 py-2 rounded-lg text-xs font-bold text-white shadow-lg"
+            style={{ background: '#16a34a' }}
+          >
+            🧪 Pedido (pronto)
+          </button>
           <button
             onClick={() => {
               const total = 3;
@@ -2996,6 +3186,44 @@ export default function Home() {
             style={{ background: '#dc2626' }}
           >
             🗑 Reset
+          </button>
+          <button
+            onClick={() => openCheckout()}
+            className="px-3 py-2 rounded-lg text-xs font-bold text-white shadow-lg"
+            style={{ background: '#0891b2' }}
+          >
+            🧪 Ver Checkout
+          </button>
+          <button
+            onClick={() => {
+              // Abre a página final (resultado + oferta) com uma foto de exemplo, sem chamar a IA
+              setCheckoutOpen(false);
+              setPackScreenOpen(false);
+              setActivePackSlot(null);
+              setIsGenerating(false);
+              setGeneratedImage(reviewMaeFilhaImg);
+            }}
+            className="px-3 py-2 rounded-lg text-xs font-bold text-white shadow-lg"
+            style={{ background: '#16a34a' }}
+          >
+            🧪 Página Final
+          </button>
+          <button
+            onClick={() => {
+              // Abre a tela intermediária "Seu Retrato Está Pronto!" (antes da página final), com foto de exemplo
+              setCheckoutOpen(false);
+              setPackScreenOpen(false);
+              setActivePackSlot(null);
+              setIsGenerating(false);
+              setGeneratedImage(null);
+              setShowResultScreen(false);
+              setFaceSlots([{ role: 'Foto', file: null, preview: reviewMaeFilhaImg }]);
+              setPreviewReady(true);
+            }}
+            className="px-3 py-2 rounded-lg text-xs font-bold text-white shadow-lg"
+            style={{ background: '#ca8a04' }}
+          >
+            🧪 Retrato Pronto
           </button>
         </div>
       )}

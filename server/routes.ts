@@ -17,7 +17,7 @@ async function persistDelivery(orderId: number, imageBase64: string, phone: stri
     const meta = Buffer.from(JSON.stringify({ phone, name, isPhysical }));
     await Promise.all([
       supabase.storage.from('portraits').upload(`deliveries/${orderId}.jpg`, imgBuffer, { contentType: 'image/jpeg', upsert: true }),
-      supabase.storage.from('portraits').upload(`deliveries/${orderId}.json`, meta, { contentType: 'application/json', upsert: true }),
+      supabase.storage.from('portraits').upload(`deliveries/${orderId}.json`, meta, { contentType: 'application/json', upsert: true, cacheControl: '0' }),
     ]);
     console.log(`[Delivery] Persistido no Supabase — orderId=${orderId}`);
   } catch (e: any) {
@@ -60,12 +60,54 @@ import {
 } from "./portraits";
 import { generatePortraitOpenAI, generatePortraitCustom } from "./generate-openai";
 import { appendOrderToSheet, ensureSheetHeaders } from "./sheets";
+import { sendText, sendImage, sendCopyCodeButton, getWhatsappStatus, normalizePhone } from "./whatsapp";
+import { randomBytes, timingSafeEqual } from "crypto";
+import { PROMPTS } from "./generate";
 
-const VALID_PRICES = new Set([19, 29, 39, 49, 79, 89, 99, 119, 139, 159, 199, 219, 329, 349, 599, 1, 9, 14, 15]);
+const portraitCaption = (name?: string) =>
+  `Olá ${name || ''}! 🎨\n\nSeu retrato está pronto! ✨\n\nQualquer dúvida é só falar aqui. 😊`.replace('Olá !', 'Olá!');
+
+// Contato do pedido — guardado no Supabase para sobreviver a reinícios do servidor
+type OrderContact = {
+  orderId: number;
+  phone: string;
+  name: string;
+  description: string;
+  amount: number;
+  createdAt: number;
+  confirmedAt?: number; // preenchido quando o pagamento já foi tratado (evita mensagem em dobro)
+};
+
+const VALID_PRICES = new Set([19, 29, 39, 49, 79, 89, 99, 119, 139, 159, 199, 219, 329, 349, 599, 1, 9, 14, 15, 20, 27, 55, 23, 31, 63]);
 
 function validatePrice(amount: number): boolean {
   return VALID_PRICES.has(Number(amount));
 }
+
+// R$ 1 só vale nos endereços de teste (localhost e *.up.railway.app) — no domínio real seria uma brecha.
+function priceAllowedHere(amount: number, hostname: string): boolean {
+  if (Number(amount) !== 1) return true;
+  return /^(localhost|127\.0\.0\.1)$/.test(hostname) || hostname.endsWith('.up.railway.app');
+}
+
+// Quantos retratos o pedido dá direito. O valor decide; no teste de R$ 1 vale o que a descrição diz.
+function creditsFor(amount: number, description: string): number {
+  const a = Number(amount);
+  if (a === 79 || a === 55 || a === 63) return 6; // preço cheio, RETRA30 e VOLTA20
+  if (a === 39 || a === 27 || a === 31) return 3;
+  if (a === 1) {
+    const m = /(\d)\s*retratos/i.exec(description || '');
+    return m ? Math.min(6, Math.max(1, parseInt(m[1], 10))) : 1;
+  }
+  return 1;
+}
+
+// Retratos extras do pacote viram "unidades" de geração com id = pedido*100 + n (n = 1..5).
+const EXTRA_BASE = 1e10;
+const baseOrderId = (id: number) => (id >= EXTRA_BASE ? Math.floor(id / 100) : id);
+const extraUnitId = (orderId: number, n: number) => orderId * 100 + n;
+const publicBaseUrl = (req?: { protocol: string; get: (h: string) => string | undefined }) =>
+  (process.env.PUBLIC_BASE_URL || (req ? `${req.protocol}://${req.get('host')}` : 'https://retravium.com')).replace(/\/$/, '');
 
 export async function registerRoutes(
   httpServer: Server,
@@ -129,84 +171,451 @@ export async function registerRoutes(
     return res.json({ ok: true });
   });
 
-  // Set para evitar envio duplo quando AppMax dispara o webhook mais de uma vez
-  const processedWebhooks = new Set<number>();
+  // ── Contato do pedido (Supabase) ─────────────────────────────────────────────
+  // Cópia em memória: o Storage às vezes devolve a versão antiga logo depois de sobrescrever
+  const contactCache = new Map<number, OrderContact>();
+  const phoneChanges = new Map<number, number>();
 
-  // Webhook AppMax — dispara quando pagamento é aprovado, envia WhatsApp sem a pessoa estar no site
-  app.post('/api/webhooks/appmax', async (req, res) => {
-    res.json({ ok: true }); // responde imediatamente para o AppMax não retentar
-
-    const body = req.body || {};
-    const orderId = parseInt(body.id || body.order_id || body.order?.id || 0);
-    const rawStatus = (body.status || body.order?.status || '').toString().toUpperCase();
-    const isPaid = ['APPROVED', 'PAID', 'APROVADO', 'COMPLETE', 'COMPLETED', 'CAPTURED'].includes(rawStatus);
-
-    console.log(`[Webhook AppMax] orderId=${orderId} status=${rawStatus} isPaid=${isPaid}`);
-    if (!orderId || !isPaid) return;
-
-    // Bloqueia webhook duplicado (AppMax às vezes dispara 2x para o mesmo pedido)
-    if (processedWebhooks.has(orderId)) {
-      console.log(`[Webhook AppMax] orderId=${orderId} já processado, ignorando duplicata`);
-      return;
+  async function saveOrderContact(c: OrderContact) {
+    contactCache.set(c.orderId, c);
+    try {
+      await supabase.storage.from('portraits').upload(
+        `orders/${c.orderId}.json`,
+        Buffer.from(JSON.stringify(c)),
+        { contentType: 'application/json', upsert: true, cacheControl: '0' },
+      );
+    } catch (e: any) {
+      console.error(`[Pedido] Erro ao salvar contato — orderId=${c.orderId}:`, e.message);
     }
-    processedWebhooks.add(orderId);
-    // Limpa da memória após 1 hora para não crescer indefinidamente
-    setTimeout(() => processedWebhooks.delete(orderId), 60 * 60 * 1000);
+  }
 
-    // Tenta memória primeiro; fallback ao Supabase se servidor reiniciou
-    let delivery = deliveries.get(orderId);
-    if (!delivery) {
+  async function loadOrderContact(orderId: number): Promise<OrderContact | null> {
+    const cached = contactCache.get(orderId);
+    if (cached) return cached;
+    try {
+      const { data, error } = await supabase.storage.from('portraits').download(`orders/${orderId}.json`);
+      if (error || !data) return null;
+      return JSON.parse(await data.text()) as OrderContact;
+    } catch {
+      return null;
+    }
+  }
+
+  async function getDelivery(orderId: number) {
+    let d = deliveries.get(orderId);
+    if (!d) {
       const saved = await loadDeliveryFromSupabase(orderId);
       if (saved) {
-        delivery = { ...saved, sent: false, createdAt: Date.now() };
-        deliveries.set(orderId, delivery);
+        d = { ...saved, sent: false, createdAt: Date.now() };
+        deliveries.set(orderId, d);
       }
     }
-    if (!delivery || delivery.sent) return;
-    delivery.sent = true;
-    // Remove lembrete de recompra — cliente pagou, não precisa mais incomodar
-    deleteReminderFromSupabase(orderId);
+    return d;
+  }
 
-    const { ZAPI_INSTANCE_ID, ZAPI_TOKEN, ZAPI_CLIENT_TOKEN } = process.env;
-    if (!ZAPI_INSTANCE_ID || !ZAPI_TOKEN || !ZAPI_CLIENT_TOKEN) return;
-
-    const rawPhone = delivery.phone.replace(/\D/g, '');
-    const normalizedPhone = rawPhone.startsWith('55') ? rawPhone : `55${rawPhone}`;
-
+  // Envia o retrato registrado para o pedido. Se o Z-API falhar, tenta de novo em 2, 5 e 10 min.
+  async function deliverPortrait(
+    orderId: number,
+    delivery: NonNullable<ReturnType<typeof deliveries.get>>,
+    phone: string,
+    name: string,
+    attempt = 1,
+  ): Promise<void> {
+    if (delivery.sent) return;
+    delivery.sent = true; // trava contra envio duplo enquanto envia
     try {
-      const zapiUrl = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-image`;
-      const zapiTextUrl = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-text`;
-      const zapiHeaders = { 'Content-Type': 'application/json', 'Client-Token': ZAPI_CLIENT_TOKEN };
-
-      await fetch(zapiUrl, {
-        method: 'POST',
-        headers: zapiHeaders,
-        body: JSON.stringify({
-          phone: normalizedPhone,
-          image: delivery.imageBase64,
-          caption: `Olá ${delivery.name || ''}! 🎨\n\nSeu retrato *retravium* está pronto! ✨\n\nQualquer dúvida é só falar aqui. 😊`.replace('Olá !', 'Olá!'),
-        }),
-        signal: AbortSignal.timeout(30_000),
-      });
-
-      // Produto físico — envia mensagem adicional sobre o quadro
-      if (delivery.isPhysical) {
-        await fetch(zapiTextUrl, {
-          method: 'POST',
-          headers: zapiHeaders,
-          body: JSON.stringify({
-            phone: normalizedPhone,
-            message: `📦 Seu pedido de impressão *retravium* foi confirmado!\n\nSeu quadro está sendo preparado com carinho e será enviado para entrega em breve. Assim que despacharmos, você receberá o código de rastreio aqui. 🎨\n\nQualquer dúvida é só falar!`,
-          }),
-          signal: AbortSignal.timeout(30_000),
-        });
+      await sendImage(phone, delivery.imageBase64, { caption: portraitCaption(name) });
+      console.log(`[Entrega] Retrato enviado — orderId=${orderId}`);
+      scheduleUpsell(phone, name);
+    } catch (e: any) {
+      delivery.sent = false; // libera nova tentativa
+      const waits = [2, 5, 10].map((m) => m * 60_000);
+      console.error(`[Entrega] Falha ao enviar (tentativa ${attempt}) — orderId=${orderId}: ${e.message}`);
+      if (attempt <= waits.length) {
+        setTimeout(() => { deliverPortrait(orderId, delivery, phone, name, attempt + 1).catch(() => {}); }, waits[attempt - 1]);
+      } else {
+        console.error(`[Entrega] Desisti — orderId=${orderId}. Reenvie manualmente.`);
       }
-
-      console.log(`[Webhook AppMax] WhatsApp enviado para pedido ${orderId} (físico=${delivery.isPhysical})`);
-    } catch (err: any) {
-      delivery.sent = false; // permite nova tentativa
-      console.error(`[Webhook AppMax] Erro no pedido ${orderId}:`, err.message);
     }
+  }
+
+  // Pagamento aprovado: tratado UMA vez só, venha o aviso do webhook, da consulta do site ou do cartão.
+  const paidInFlight = new Map<number, Promise<void>>();
+  function handlePaid(orderId: number): Promise<void> {
+    const running = paidInFlight.get(orderId);
+    if (running) return running;
+    // Mantém o pedido "tratado" na memória por 24h: se o Supabase estiver fora do ar e não der para
+    // gravar o `confirmedAt`, um aviso atrasado da AppMax ainda não gera segunda confirmação.
+    const p = handlePaidOnce(orderId);
+    paidInFlight.set(orderId, p);
+    setTimeout(() => paidInFlight.delete(orderId), 24 * 60 * 60 * 1000);
+    return p;
+  }
+
+  async function handlePaidOnce(orderId: number): Promise<void> {
+    // Trava criada uma única vez: vale entre reinícios e instâncias e não depende de reler arquivos.
+    if (!(await claim(`paid-${orderId}`))) return;
+    const contact = await loadOrderContact(orderId);
+    deleteReminderFromSupabase(orderId); // cliente pagou: sem lembrete de Pix
+
+    const delivery = await getDelivery(orderId);
+    const phone = contact?.phone || delivery?.phone;
+    const name = contact?.name || delivery?.name || '';
+    if (!phone) {
+      console.warn(`[Pago] orderId=${orderId} sem telefone registrado — nada a enviar.`);
+      return;
+    }
+
+    const firstName = name.trim().split(' ')[0];
+    // Pacote com mais de 1 retrato: manda o link pessoal para criar os outros (igual ao RevivaFotos)
+    const genMeta = await loadGenMeta(orderId);
+    const extras = Math.max(0, (genMeta?.credits || 1) - 1);
+    const extraText = extras > 0 && genMeta
+      ? `\n\nSeu pacote ainda tem *${extras} retrato${extras > 1 ? 's' : ''}* pra você criar. Escolha as fotos e o estilo por aqui, quando quiser:\n${publicBaseUrl()}/#proximo?orderId=${orderId}&token=${genMeta.token}`
+      : '';
+    // Confirmação na hora — não espera o retrato para avisar o cliente
+    await sendText(
+      phone,
+      `Pagamento confirmado${firstName ? `, ${firstName}` : ''}! ✨\n\nSeu retrato está sendo preparado e chega aqui no WhatsApp em instantes.${extraText}`,
+    ).catch((e) => console.error(`[Pago] Erro ao enviar confirmação — orderId=${orderId}:`, e.message));
+
+    // Se o retrato já existe no servidor, entrega agora; senão o site entrega quando a geração terminar.
+    if (delivery && !delivery.sent) {
+      await deliverPortrait(orderId, delivery, phone, name);
+    } else if (!delivery && (await loadGenMeta(orderId))) {
+      // Nenhum retrato pronto, mas o pedido de geração foi guardado: gera no servidor e entrega.
+      runGeneration(orderId).catch((e) => console.error(`[Geração] ${orderId}:`, e.message));
+    }
+  }
+
+  // ── Geração do retrato no SERVIDOR ─────────────────────────────────────────────
+  // O cliente manda a foto e o estilo junto com o pedido de pagamento. Quando a AppMax confirma o
+  // pagamento (Pix ou cartão), o servidor gera o retrato e entrega no WhatsApp sozinho — mesmo que a
+  // pessoa tenha fechado o site. As fotos ficam num bucket PRIVADO e são apagadas depois da geração.
+  const PRIVATE_BUCKET = 'retravium-orders';
+  const GEN_MAX_ATTEMPTS = 6;
+  type GenMeta = {
+    orderId: number;
+    moldId: string;
+    subStyle: string;
+    finish: string;
+    imageCount: number;
+    token: string;
+    status: 'queued' | 'generating' | 'generated' | 'delivered' | 'failed' | 'abandoned';
+    attempts: number;
+    createdAt: number;
+    updatedAt: number;
+    deliveredAt?: number;
+    lastError?: string;
+    notifiedDelay?: boolean;
+    credits?: number; // quantos retratos o pedido dá direito (só no pedido principal)
+  };
+  const genMetaCache = new Map<number, GenMeta>();
+  const PB = () => supabase.storage.from(PRIVATE_BUCKET);
+
+  async function ensurePrivateBucket() {
+    try {
+      const { data } = await supabase.storage.listBuckets();
+      if (!data?.some((b) => b.name === PRIVATE_BUCKET)) {
+        await supabase.storage.createBucket(PRIVATE_BUCKET, { public: false });
+        console.log(`[Supabase] Bucket privado "${PRIVATE_BUCKET}" criado.`);
+      }
+    } catch (e: any) {
+      console.error('[Supabase] Erro ao garantir o bucket privado:', e.message);
+    }
+  }
+
+  // O Supabase Storage às vezes devolve a versão ANTIGA de um arquivo sobrescrito por mais de um
+  // minuto. Por isso nada aqui depende de "sobrescrever e reler": cada mudança de estado vira um
+  // arquivo NOVO (nome com a hora) e o estado atual é o mais recente da listagem, que é consistente.
+  async function saveGenMeta(m: GenMeta) {
+    m.updatedAt = Date.now();
+    genMetaCache.set(m.orderId, m);
+    const name = `generations/${m.orderId}/state-${String(m.updatedAt).padStart(14, '0')}.json`;
+    const r = await PB().upload(name, Buffer.from(JSON.stringify(m)), { contentType: 'application/json', upsert: false });
+    if (r.error) console.error(`[Geração] Erro ao salvar estado do pedido ${m.orderId}:`, r.error.message);
+    else pruneOldStates(m.orderId, name); // fire-and-forget
+  }
+
+  async function pruneOldStates(orderId: number, keep: string) {
+    try {
+      const { data } = await PB().list(`generations/${orderId}`, { limit: 100 });
+      const old = (data || []).filter((f) => f.name.startsWith('state-') && `generations/${orderId}/${f.name}` !== keep).map((f) => `generations/${orderId}/${f.name}`);
+      if (old.length > 3) await PB().remove(old.sort().slice(0, old.length - 3));
+    } catch { /* ignora */ }
+  }
+
+  async function loadGenMeta(orderId: number): Promise<GenMeta | null> {
+    const cached = genMetaCache.get(orderId);
+    if (cached) return cached;
+    try {
+      const { data: files, error } = await PB().list(`generations/${orderId}`, { limit: 100 });
+      if (error || !files) return null;
+      const latest = files.filter((f) => f.name.startsWith('state-')).map((f) => f.name).sort().pop();
+      if (!latest) return null;
+      const { data, error: e2 } = await PB().download(`generations/${orderId}/${latest}`);
+      if (e2 || !data) return null;
+      const m = JSON.parse(await data.text()) as GenMeta;
+      genMetaCache.set(orderId, m);
+      return m;
+    } catch {
+      return null;
+    }
+  }
+
+  // "Reivindica" uma ação: cria um arquivo uma única vez (nunca sobrescreve). Se já existir, outra
+  // execução (ou o processo antes de um reinício) já cuidou — devolve false. Se o Storage falhar,
+  // devolve true (melhor enviar do que perder), e as travas em memória evitam o repeteco no processo.
+  async function claim(key: string): Promise<boolean> {
+    try {
+      const r = await supabase.storage.from('portraits').upload(`claims/${key}`, Buffer.from(String(Date.now())), {
+        contentType: 'text/plain', upsert: false,
+      });
+      if (!r.error) return true;
+      const msg = `${(r.error as any).statusCode || ''} ${r.error.message}`.toLowerCase();
+      if (msg.includes('exist') || msg.includes('duplicate') || msg.includes('409')) return false;
+      console.error(`[Claim] ${key}:`, r.error.message);
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
+  async function isClaimed(key: string): Promise<boolean> {
+    try {
+      const { data } = await supabase.storage.from('portraits').list('claims', { search: key, limit: 5 });
+      return !!data?.some((f) => f.name === key);
+    } catch {
+      return false;
+    }
+  }
+
+  function validGeneration(g: any): { moldId: string; subStyle: string; finish: string; images: string[] } | null {
+    if (!g || typeof g !== 'object') return null;
+    const { moldId, subStyle, finish, images } = g;
+    if (typeof moldId !== 'string' || !PROMPTS[moldId]) return null;
+    const sub = PROMPTS[moldId][subStyle] ? subStyle : Object.keys(PROMPTS[moldId])[0];
+    const fin = finish === 'color' ? 'color' : 'pb';
+    if (!PROMPTS[moldId][sub]?.[fin]) return null;
+    if (!Array.isArray(images) || images.length < 1 || images.length > 6) return null;
+    let total = 0;
+    for (const im of images) {
+      if (typeof im !== 'string' || !/^data:image\/[a-z+.-]+;base64,/i.test(im)) return null;
+      total += im.length;
+    }
+    if (total > 14_000_000) return null;
+    return { moldId, subStyle: sub, finish: fin, images };
+  }
+
+  // Guarda fotos + estilo do pedido. Devolve o token do pedido (ou null se não conseguiu guardar —
+  // nesse caso o site cai no modo antigo e gera pelo navegador).
+  async function saveGeneration(orderId: number, raw: unknown, credits = 1): Promise<string | null> {
+    const g = validGeneration(raw);
+    if (!g) return null;
+    const token = randomBytes(16).toString('hex');
+    try {
+      await Promise.all(g.images.map(async (im, i) => {
+        const buf = Buffer.from(im.replace(/^data:image\/[a-z+.-]+;base64,/i, ''), 'base64');
+        const r = await PB().upload(`generations/${orderId}/in-${i}.jpg`, buf, {
+          contentType: 'image/jpeg', upsert: true, cacheControl: '0',
+        });
+        if (r.error) throw new Error(r.error.message);
+      }));
+      const now = Date.now();
+      await saveGenMeta({
+        orderId, moldId: g.moldId, subStyle: g.subStyle, finish: g.finish, imageCount: g.images.length,
+        token, status: 'queued', attempts: 0, createdAt: now, updatedAt: now, credits,
+      });
+      return token;
+    } catch (e: any) {
+      console.error(`[Geração] Erro ao guardar o pedido ${orderId}:`, e.message);
+      return null;
+    }
+  }
+
+  async function loadInputImages(m: GenMeta): Promise<string[]> {
+    const out: string[] = [];
+    for (let i = 0; i < m.imageCount; i++) {
+      const { data, error } = await PB().download(`generations/${m.orderId}/in-${i}.jpg`);
+      if (error || !data) throw new Error(`foto ${i + 1} do pedido não encontrada`);
+      out.push(`data:image/jpeg;base64,${Buffer.from(await data.arrayBuffer()).toString('base64')}`);
+    }
+    return out;
+  }
+
+  async function deleteInputImages(m: GenMeta) {
+    try {
+      const paths = Array.from({ length: m.imageCount }, (_, i) => `generations/${m.orderId}/in-${i}.jpg`);
+      await PB().remove(paths);
+    } catch { /* ignora */ }
+  }
+
+  async function purgeGeneration(orderId: number) {
+    try {
+      const { data } = await PB().list(`generations/${orderId}`, { limit: 100 });
+      const paths = (data || []).map((f) => `generations/${orderId}/${f.name}`);
+      await PB().remove([...paths, `results/${orderId}.png`]);
+    } catch { /* ignora */ }
+    genMetaCache.delete(orderId);
+  }
+
+  // Aviso ao dono (opcional): defina ALERT_PHONE com o seu WhatsApp para receber os problemas.
+  async function alertOwner(message: string) {
+    const to = process.env.ALERT_PHONE;
+    console.error(`[ALERTA] ${message}`);
+    if (!to) return;
+    await sendText(to, `⚠️ retravium: ${message}`).catch(() => {});
+  }
+
+  // Gera (se ainda não gerou) e entrega no WhatsApp. Uma execução por pedido por vez.
+  const genInFlight = new Map<number, Promise<void>>();
+  function runGeneration(orderId: number): Promise<void> {
+    const running = genInFlight.get(orderId);
+    if (running) return running;
+    const p = generateAndDeliverOnce(orderId).finally(() => genInFlight.delete(orderId));
+    genInFlight.set(orderId, p);
+    return p;
+  }
+
+  async function generateAndDeliverOnce(orderId: number): Promise<void> {
+    const meta = await loadGenMeta(orderId);
+    if (!meta || meta.status === 'delivered' || meta.status === 'abandoned') return;
+    const contact = await loadOrderContact(baseOrderId(orderId));
+    const firstName = (contact?.name || '').trim().split(' ')[0];
+
+    // 1) Gerar
+    if (meta.status !== 'generated') {
+      meta.status = 'generating';
+      meta.attempts = (meta.attempts || 0) + 1;
+      await saveGenMeta(meta);
+      try {
+        const images = await loadInputImages(meta);
+        const out = await generatePortraitOpenAI(meta.moldId, meta.subStyle, meta.finish, images);
+        const up = await PB().upload(`results/${orderId}.png`, Buffer.from(out.imageBase64, 'base64'), {
+          contentType: 'image/png', upsert: true, cacheControl: '0',
+        });
+        if (up.error) throw new Error(`não consegui salvar o retrato: ${up.error.message}`);
+        meta.status = 'generated';
+        meta.lastError = undefined;
+        await saveGenMeta(meta);
+        deleteInputImages(meta); // privacidade: fotos originais saem assim que o retrato existe
+        console.log(`[Geração] Retrato gerado — orderId=${orderId} (tentativa ${meta.attempts})`);
+      } catch (e: any) {
+        meta.status = 'failed';
+        meta.lastError = String(e?.message || e).slice(0, 200);
+        await saveGenMeta(meta);
+        console.error(`[Geração] Falha — orderId=${orderId} tentativa ${meta.attempts}: ${meta.lastError}`);
+        if (!meta.notifiedDelay && contact?.phone) {
+          meta.notifiedDelay = true;
+          await saveGenMeta(meta);
+          await sendText(
+            contact.phone,
+            `Seu pagamento foi confirmado${firstName ? `, ${firstName}` : ''}! 🤍\n\nEstamos finalizando o seu retrato com carinho. Assim que ficar pronto, enviamos aqui mesmo.`,
+          ).catch(() => {});
+        }
+        return; // o job de fundo tenta de novo
+      }
+    }
+
+    // 2) Entregar
+    if (!contact?.phone) {
+      console.warn(`[Geração] orderId=${orderId} sem telefone — retrato pronto, mas não há para onde enviar.`);
+      return;
+    }
+    try {
+      const { data, error } = await PB().download(`results/${orderId}.png`);
+      if (error || !data) throw new Error('retrato gerado não encontrado');
+      const b64 = Buffer.from(await data.arrayBuffer()).toString('base64');
+      await sendImage(contact.phone, `data:image/png;base64,${b64}`, { caption: portraitCaption(contact.name) });
+      meta.status = 'delivered';
+      meta.deliveredAt = Date.now();
+      await saveGenMeta(meta);
+      console.log(`[Geração] Retrato entregue no WhatsApp — orderId=${orderId}`);
+      scheduleUpsell(contact.phone, contact.name || '');
+      if (orderId >= EXTRA_BASE) notifyRemainingCredits(baseOrderId(orderId), orderId % 100, contact.phone).catch(() => {});
+    } catch (e: any) {
+      console.error(`[Geração] Retrato pronto, mas o envio falhou — orderId=${orderId}: ${e.message}`);
+      // fica como 'generated': o job de fundo tenta entregar de novo
+    }
+  }
+
+  // Roda no job de fundo (a cada 2 min e no startup): retoma o que ficou pendente.
+  async function processPendingGenerations() {
+    try {
+      const { data: files, error } = await PB().list('generations', { limit: 200 });
+      if (error || !files) return;
+      const now = Date.now();
+      for (const f of files) {
+        if (!/^\d+$/.test(f.name)) continue; // uma pasta por pedido
+        const orderId = parseInt(f.name, 10);
+        if (!orderId) continue;
+        try {
+          const meta = await loadGenMeta(orderId);
+          if (!meta) continue;
+          if (now - meta.createdAt > 3 * 24 * 60 * 60 * 1000) { await purgeGeneration(orderId); continue; } // limpeza
+          if (meta.status === 'delivered' || meta.status === 'abandoned') continue;
+
+          const contact = await loadOrderContact(baseOrderId(orderId));
+          if (!(await isClaimed(`paid-${baseOrderId(orderId)}`))) {
+            // Pagamento ainda não tratado: confere na AppMax (cobre aviso perdido e reinício do servidor)
+            if (now - meta.createdAt < 60_000) continue;
+            if (now - meta.createdAt > 48 * 60 * 60 * 1000) { await purgeGeneration(orderId); continue; } // nunca pagou
+            if (now - meta.createdAt > 3 * 60 * 60 * 1000) continue; // Pix vencido: guarda as fotos para o link de retomada, sem consultar a AppMax
+            if (await isOrderPaid(orderId)) handlePaid(orderId).catch((e) => console.error(`[Geração] handlePaid ${orderId}:`, e.message));
+            continue;
+          }
+
+          const idle = now - meta.updatedAt;
+          if (meta.status === 'generating' && idle < 5 * 60_000) continue; // ainda rodando
+          if (meta.status === 'failed') {
+            if (meta.attempts >= GEN_MAX_ATTEMPTS) {
+              meta.status = 'abandoned';
+              await saveGenMeta(meta);
+              await alertOwner(`Pedido ${orderId} (${contact?.name || 'sem nome'}, ${contact?.phone || 'sem telefone'}) pago, mas o retrato falhou ${meta.attempts}x: ${meta.lastError || 'erro desconhecido'}. Gere e envie manualmente.`);
+              continue;
+            }
+            if (idle < Math.min(meta.attempts, 5) * 2 * 60_000) continue; // espera crescente: 2, 4, 6, 8, 10 min
+          }
+          runGeneration(orderId).catch((e) => console.error(`[Geração] ${orderId}:`, e.message));
+        } catch (e: any) {
+          console.error(`[Geração] Erro ao processar ${f.name}:`, e.message);
+        }
+      }
+    } catch (e: any) {
+      console.error('[Geração] Erro ao listar pedidos pendentes:', e.message);
+    }
+  }
+
+  // Webhook AppMax — dispara quando o pagamento é aprovado, mesmo com a pessoa fora do site
+  app.post('/api/webhooks/appmax', async (req, res) => {
+    res.json({ ok: true }); // responde na hora para a AppMax não retentar
+
+    const body = req.body || {};
+    // A AppMax manda formatos diferentes conforme o evento (campos soltos ou dentro de "data").
+    const d = body.data || {};
+    const orderId = parseInt(
+      body.id || body.order_id || body.order?.id || d.id || d.order_id || d.order?.id || d.orders_id || 0, 10) || 0;
+    const rawStatus = (body.status || body.order?.status || d.status || d.order?.status || '').toString().toUpperCase();
+    const eventName = String(body.event || body.type || '');
+    const isPaid = ['APPROVED', 'PAID', 'APROVADO', 'COMPLETE', 'COMPLETED', 'CAPTURED'].includes(rawStatus)
+      || /paid|pago|approved|aprovad/i.test(eventName);
+
+    console.log(`[Webhook AppMax] orderId=${orderId} status=${rawStatus} evento=${eventName} isPaid=${isPaid}`);
+    if (!orderId) { console.log('[Webhook AppMax] corpo sem id de pedido:', JSON.stringify(body).slice(0, 400)); return; }
+    if (!isPaid) return;
+
+    // Nunca confia só no aviso: este endereço é público e qualquer um poderia mandar um POST falso.
+    // Confere o status na própria AppMax (até 3 tentativas, caso o status demore alguns segundos).
+    let confirmed = false;
+    for (let attempt = 1; attempt <= 3 && !confirmed; attempt++) {
+      confirmed = await isOrderPaid(orderId);
+      if (!confirmed && attempt < 3) await new Promise((r) => setTimeout(r, 5000));
+    }
+    if (!confirmed) {
+      console.warn(`[Webhook AppMax] orderId=${orderId} NÃO consta como pago na AppMax — aviso ignorado.`);
+      return;
+    }
+    handlePaid(orderId).catch((e) => console.error(`[Webhook AppMax] Erro no pedido ${orderId}:`, e.message));
   });
 
   // ── Jobs de geração (evita timeout do proxy Railway) ─────────────────────
@@ -289,7 +698,7 @@ export async function registerRoutes(
       await supabase.storage.from('portraits').upload(
         `reminders/${orderId}.json`,
         Buffer.from(data),
-        { contentType: 'application/json', upsert: true }
+        { contentType: 'application/json', upsert: true, cacheControl: '0' }
       );
       console.log(`[Reminder] Salvo no Supabase — orderId=${orderId}`);
     } catch (e: any) {
@@ -304,85 +713,85 @@ export async function registerRoutes(
     } catch { /* ignora */ }
   }
 
-  // Envia as 3 mensagens de lembrete via WhatsApp
+  // Etapa 1 (≈5 min sem pagar): lembrete + código Pix + retrato em visualização única
   async function sendReminderMessages(orderId: number, phone: string, name: string, pixCopyPaste: string) {
-    const { ZAPI_INSTANCE_ID, ZAPI_TOKEN, ZAPI_CLIENT_TOKEN } = process.env;
-    if (!ZAPI_INSTANCE_ID || !ZAPI_TOKEN || !ZAPI_CLIENT_TOKEN) return;
-
-    const rawPhone = phone.replace(/\D/g, '');
-    const normalizedPhone = rawPhone.startsWith('55') ? rawPhone : `55${rawPhone}`;
-    const zapiHeaders = { 'Content-Type': 'application/json', 'Client-Token': ZAPI_CLIENT_TOKEN };
-    const zapiTextUrl  = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-text`;
-    const zapiImageUrl = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-image`;
-
     const firstName = (name || '').split(' ')[0];
-
-    // Mensagem 1 — texto de lembrete
-    await fetch(zapiTextUrl, {
-      method: 'POST', headers: zapiHeaders,
-      body: JSON.stringify({
-        phone: normalizedPhone,
-        message: `Oi${firstName ? ` ${firstName}` : ''}! 👋\n\nSeu retrato *retravium* está pronto e guardado aqui pra você. ✨\n\nPara receber é simples, basta pagar o Pix abaixo 👇`,
-      }),
-      signal: AbortSignal.timeout(15_000),
-    });
-
-    // Mensagem 2 — só o código Pix (copiar e colar no banco)
-    await fetch(zapiTextUrl, {
-      method: 'POST', headers: zapiHeaders,
-      body: JSON.stringify({ phone: normalizedPhone, message: pixCopyPaste }),
-      signal: AbortSignal.timeout(15_000),
-    });
-
-    // Mensagem 3 — retrato em visualização única (carrega do Supabase)
-    const delivery = await loadDeliveryFromSupabase(orderId);
-    if (delivery) {
-      await fetch(zapiImageUrl, {
-        method: 'POST', headers: zapiHeaders,
-        body: JSON.stringify({
-          phone: normalizedPhone,
-          image: `data:image/jpeg;base64,${delivery.imageBase64}`,
-          viewOnce: true,
-        }),
-        signal: AbortSignal.timeout(30_000),
-      });
-    } else {
-      console.warn(`[Reminder] Retrato não encontrado no Supabase — visu única não enviada orderId=${orderId}`);
+    const intro = `Oi${firstName ? ` ${firstName}` : ''}! 👋\n\nSeu retrato está pronto e guardado aqui pra você. ✨\n\nPra receber, é só pagar o Pix: toque no botão abaixo para copiar o código e cole no app do seu banco. 👇`;
+    try {
+      // Botão "copiar código" (Z-API send-button-otp): a pessoa toca e o Pix copia e cola vai pra área de transferência
+      await sendCopyCodeButton(phone, intro, pixCopyPaste);
+    } catch (e: any) {
+      // Botões não funcionaram nesse chat/conta: manda texto + código inteiro, como antes
+      console.warn(`[Reminder] Botão de copiar indisponível (${e.message}) — enviando o código como texto. orderId=${orderId}`);
+      await sendText(phone, intro.replace('toque no botão abaixo para copiar o código e cole no app do seu banco', 'copie o código da próxima mensagem e cole no app do seu banco'));
+      await sendText(phone, pixCopyPaste);
     }
-
-    console.log(`[Reminder] Lembrete enviado — orderId=${orderId} phone=${normalizedPhone}`);
+    console.log(`[Reminder] Lembrete 1 enviado — orderId=${orderId} phone=${normalizePhone(phone)}`);
   }
 
-  // Verifica e processa lembretes vencidos (chamado a cada 2 min e no startup)
+  // Pix expirado: link que retoma o pedido (fotos e estilo já guardados) com 20% OFF
+  async function sendRecoveryMessage(orderId: number, phone: string, name: string) {
+    const firstName = (name || '').split(' ')[0];
+    const meta = await loadGenMeta(orderId);
+    const link = meta ? `${publicBaseUrl()}/#retomar?orderId=${orderId}&token=${meta.token}&promo=VOLTA20` : '';
+    const text = link
+      ? `Oi${firstName ? ` ${firstName}` : ''}! 🤍\n\nVi que o Pix expirou e você não chegou a pagar. Sem problema — suas fotos e o estilo escolhido continuam salvos.\n\nPra facilitar, separei *20% OFF* só pra você continuar agora — o cupom já vem aplicado automaticamente:\n${link}`
+      : `Oi${firstName ? ` ${firstName}` : ''}! 🤍\n\nVi que o Pix do seu retrato expirou e o pagamento não foi concluído. Sem problema — se ainda quiser receber, é só voltar ao site e gerar um novo código, leva um minutinho.`;
+    await sendText(phone, text);
+    console.log(`[Reminder] Lembrete 2 enviado — orderId=${orderId} phone=${normalizePhone(phone)}`);
+  }
+
+
+  // Memória local: o Storage às vezes devolve a versão antiga por alguns segundos depois de uma gravação.
+  const reminderStageSeen = new Map<number, number>();
+  const followupsSent = new Set<string>();
+
+  type ReminderRecord = { orderId: number; phone: string; name: string; pixCopyPaste: string; createdAt: number; stage?: number };
+
+  async function isOrderPaid(orderId: number): Promise<boolean> {
+    try {
+      const status = await appmaxGetOrderStatus(orderId);
+      return ['paid', 'PAID', 'aprovado', 'APPROVED', 'CAPTURED', 'COMPLETE', 'COMPLETED'].includes(status);
+    } catch {
+      return false; // se a consulta falhar, segue como não pago
+    }
+  }
+
+  // Verifica e processa lembretes vencidos (a cada 2 min e no startup)
   async function processOverdueReminders() {
     try {
       const { data: files, error } = await supabase.storage.from('portraits').list('reminders');
       if (error || !files || files.length === 0) return;
 
-      const fiveMinAgo = Date.now() - 5 * 60 * 1000;
-      const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
-
+      const now = Date.now();
       for (const file of files) {
         try {
           const { data: blob } = await supabase.storage.from('portraits').download(`reminders/${file.name}`);
           if (!blob) continue;
-          const reminder = JSON.parse(await blob.text()) as { orderId: number; phone: string; name: string; pixCopyPaste: string; createdAt: number };
+          const reminder = JSON.parse(await blob.text()) as ReminderRecord;
+          const stage = Math.max(reminder.stage || 1, reminderStageSeen.get(reminder.orderId) || 1);
+          const age = now - reminder.createdAt;
 
-          // Ignora lembretes muito novos (ainda dentro dos 5 min) ou muito antigos (>2h)
-          if (reminder.createdAt > fiveMinAgo) continue;
-          if (reminder.createdAt < twoHoursAgo) { await deleteReminderFromSupabase(reminder.orderId); continue; }
+          if (age > 2 * 60 * 60 * 1000) { await deleteReminderFromSupabase(reminder.orderId); continue; } // velho demais
+          if (age < 10 * 60 * 1000) continue; // ainda dentro dos 10 min
 
-          // Remove ANTES de enviar para evitar envio duplo em caso de restart durante envio
-          await deleteReminderFromSupabase(reminder.orderId);
-
-          // Verifica se já pagou
-          try {
-            const status = await appmaxGetOrderStatus(reminder.orderId);
-            const isPaid = ['paid', 'PAID', 'aprovado', 'APPROVED', 'CAPTURED', 'COMPLETE', 'COMPLETED'].includes(status);
-            if (isPaid) { console.log(`[Reminder] orderId=${reminder.orderId} já pago, pulando`); continue; }
-          } catch { /* se falhar consulta, envia mesmo assim */ }
-
-          await sendReminderMessages(reminder.orderId, reminder.phone, reminder.name, reminder.pixCopyPaste);
+          if (stage === 1) {
+            // Passa para a etapa 2 ANTES de enviar: se reiniciar no meio, não manda a etapa 1 em dobro
+            reminderStageSeen.set(reminder.orderId, 2);
+            await supabase.storage.from('portraits').upload(
+              `reminders/${file.name}`,
+              Buffer.from(JSON.stringify({ ...reminder, stage: 2 })),
+              { contentType: 'application/json', upsert: true, cacheControl: '0' },
+            );
+            if (await isOrderPaid(reminder.orderId)) { await deleteReminderFromSupabase(reminder.orderId); continue; }
+            if (!(await claim(`rem1-${reminder.orderId}`))) continue;
+            await sendReminderMessages(reminder.orderId, reminder.phone, reminder.name, reminder.pixCopyPaste);
+          } else if (age >= 35 * 60 * 1000) {
+            await deleteReminderFromSupabase(reminder.orderId); // última etapa: remove antes de enviar
+            if (await isOrderPaid(reminder.orderId)) continue;
+            if (!(await claim(`rem2-${reminder.orderId}`))) continue;
+            await sendRecoveryMessage(reminder.orderId, reminder.phone, reminder.name);
+          }
         } catch (e: any) {
           console.error(`[Reminder] Erro ao processar ${file.name}:`, e.message);
         }
@@ -392,9 +801,69 @@ export async function registerRoutes(
     }
   }
 
-  // Roda a cada 2 minutos e também 15s após o startup (pega lembretes de antes do restart)
-  setInterval(processOverdueReminders, 2 * 60 * 1000);
-  setTimeout(processOverdueReminders, 15_000);
+  // ── Pós-venda: ~15 min depois da entrega, oferece o quadro em tela ────────────
+  // Só roda se UPSELL_CANVAS_URL estiver definida (link de onde o cliente pede o quadro).
+  const UPSELL_DELAY_MS = 15 * 60 * 1000;
+  const FOLLOWUP_KEEP_MS = 24 * 60 * 60 * 1000; // um pós-venda por telefone a cada 24h
+
+  async function scheduleUpsell(phone: string, name: string) {
+    if (!phone) return;
+    const path = `followups/${normalizePhone(phone)}.json`;
+    try {
+      const { data: existing } = await supabase.storage.from('portraits').download(path);
+      if (existing) return; // já agendado/enviado nas últimas 24h
+      const now = Date.now();
+      await supabase.storage.from('portraits').upload(
+        path,
+        Buffer.from(JSON.stringify({ phone, name, createdAt: now, sendAt: now + UPSELL_DELAY_MS, sent: false })),
+        { contentType: 'application/json', upsert: true, cacheControl: '0' },
+      );
+      console.log(`[Pós-venda] Agendado — phone=${normalizePhone(phone)}`);
+    } catch (e: any) {
+      console.error('[Pós-venda] Erro ao agendar:', e.message);
+    }
+  }
+
+  async function processFollowups() {
+    try {
+      const { data: files, error } = await supabase.storage.from('portraits').list('followups');
+      if (error || !files || files.length === 0) return;
+      const now = Date.now();
+      for (const file of files) {
+        try {
+          const path = `followups/${file.name}`;
+          const { data: blob } = await supabase.storage.from('portraits').download(path);
+          if (!blob) continue;
+          const f = JSON.parse(await blob.text()) as { phone: string; name: string; createdAt: number; sendAt: number; sent: boolean };
+          if (now - f.createdAt > FOLLOWUP_KEEP_MS) { await supabase.storage.from('portraits').remove([path]); continue; }
+          if (f.sent || followupsSent.has(file.name) || f.sendAt > now) continue;
+          // Marca como enviado ANTES de enviar — nunca duplica
+          followupsSent.add(file.name);
+          if (!(await claim(`upsell-${file.name}-${f.createdAt}`))) continue;
+          await supabase.storage.from('portraits').upload(
+            path,
+            Buffer.from(JSON.stringify({ ...f, sent: true })),
+            { contentType: 'application/json', upsert: true, cacheControl: '0' },
+          );
+          const firstName = (f.name || '').split(' ')[0];
+          await sendText(
+            f.phone,
+            `Oi${firstName ? ` ${firstName}` : ''}! 🤍 Esperamos que você tenha amado o seu retrato!\n\nSe quiser eternizar mais momentos especiais, separei *30% OFF* só pra você — o cupom já vem aplicado automaticamente:\n${publicBaseUrl()}/#criar?promo=RETRA30\n\nÉ só escolher as próximas fotos e continuar. ✨`,
+          );
+          console.log(`[Pós-venda] Enviado — phone=${normalizePhone(f.phone)}`);
+        } catch (e: any) {
+          console.error(`[Pós-venda] Erro ao processar ${file.name}:`, e.message);
+        }
+      }
+    } catch (e: any) {
+      console.error('[Pós-venda] Erro ao listar:', e.message);
+    }
+  }
+
+  // A cada 2 minutos e 15s após o startup (pega o que ficou pendente antes de um reinício)
+  const runBackgroundJobs = () => { processOverdueReminders(); processFollowups(); processPendingGenerations(); };
+  setInterval(runBackgroundJobs, 2 * 60 * 1000);
+  setTimeout(runBackgroundJobs, 15_000);
 
   // ── Pix via AppMax ──
   app.post('/api/payments/pix', async (req, res) => {
@@ -404,7 +873,7 @@ export async function registerRoutes(
       if (!name || !cpf || !amount || !description) {
         return res.status(400).json({ message: 'Preencha todos os campos obrigatórios.' });
       }
-      if (!validatePrice(amount)) {
+      if (!validatePrice(amount) || !priceAllowedHere(amount, req.hostname)) {
         return res.status(400).json({ message: 'Valor inválido.' });
       }
       // Gera email placeholder se não informado
@@ -412,6 +881,8 @@ export async function registerRoutes(
       const customer = await appmaxGetOrCreateCustomer({ name, email, cpf, phone: phone || '11999999999' });
       const order = await appmaxCreateOrder(customer.id, description, amount);
       const pix = await appmaxCreatePix(order.id, customer.id, cpf);
+      await saveOrderContact({ orderId: order.id, phone: phone || '', name, description, amount: Number(amount), createdAt: Date.now() });
+      const orderToken = await saveGeneration(order.id, req.body.generation, creditsFor(amount, description));
 
       // Salva lembrete no Supabase — sobrevive a restarts do servidor
       if (pix.pixCopyPaste && phone) {
@@ -419,7 +890,7 @@ export async function registerRoutes(
         console.log(`[Reminder] Lembrete salvo no Supabase — orderId=${order.id}`);
       }
 
-      return res.json({ qrCode: pix.qrCode, pixCopyPaste: pix.pixCopyPaste, expiresAt: pix.expiresAt, orderId: order.id });
+      return res.json({ qrCode: pix.qrCode, pixCopyPaste: pix.pixCopyPaste, expiresAt: pix.expiresAt, orderId: order.id, orderToken: orderToken || undefined, serverGeneration: !!orderToken });
     } catch (err: any) {
       console.error('AppMax Pix error:', err.message);
       res.status(500).json({ message: err.message || 'Erro ao gerar Pix.' });
@@ -449,6 +920,186 @@ export async function registerRoutes(
     }
   });
 
+  // ── Retrato do pedido (o site consulta depois de pagar; exige o token do pedido) ──
+  app.get('/api/orders/:orderId/portrait', async (req, res) => {
+    const orderId = parseInt(req.params.orderId, 10);
+    const token = String(req.query.token || '');
+    const meta = orderId ? await loadGenMeta(orderId) : null;
+    const a = Buffer.from(token);
+    const b = Buffer.from(meta?.token || '');
+    if (!meta || a.length === 0 || a.length !== b.length || !timingSafeEqual(a, b)) {
+      return res.status(404).json({ status: 'not_found' });
+    }
+    if (meta.status === 'generated' || meta.status === 'delivered') {
+      const { data, error } = await PB().download(`results/${orderId}.png`);
+      if (!error && data) {
+        return res.json({
+          status: 'ready',
+          delivered: meta.status === 'delivered',
+          mimeType: 'image/png',
+          imageBase64: Buffer.from(await data.arrayBuffer()).toString('base64'),
+        });
+      }
+    }
+    return res.json({ status: meta.status === 'failed' || meta.status === 'abandoned' ? 'failed' : 'pending' });
+  });
+
+  // ── Pacotes de 3/6 retratos: saldo guardado no SERVIDOR, usado pelo link enviado no WhatsApp ──
+  async function authOrder(orderId: number, token: string): Promise<GenMeta | null> {
+    const meta = orderId && orderId < EXTRA_BASE ? await loadGenMeta(orderId) : null;
+    const a = Buffer.from(token || '');
+    const b = Buffer.from(meta?.token || '');
+    if (!meta || a.length === 0 || a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    return meta;
+  }
+
+  async function usedExtraSlots(orderId: number): Promise<number[]> {
+    try {
+      const { data } = await supabase.storage.from('portraits').list('claims', { search: `extra-${orderId}-`, limit: 20 });
+      return (data || []).map((f) => f.name).filter((n) => n.startsWith(`extra-${orderId}-`)).map((n) => parseInt(n.split('-')[2], 10)).filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  async function notifyRemainingCredits(orderId: number, slot: number, phone: string) {
+    const meta = await loadGenMeta(orderId);
+    if (!meta) return;
+    const left = Math.max(0, (meta.credits || 1) - 1 - slot); // retratos que ainda faltam depois deste
+    const text = left > 0
+      ? `Ainda ${left === 1 ? 'resta' : 'restam'} *${left} retrato${left > 1 ? 's' : ''}* no seu pacote! 💛\nCrie o próximo quando quiser:\n${publicBaseUrl()}/#proximo?orderId=${orderId}&token=${meta.token}`
+      : 'Prontinho! Você usou todos os retratos do seu pacote. Obrigado por escolher a retravium! 🤍';
+    await sendText(phone, text).catch(() => {});
+  }
+
+  app.get('/api/orders/:orderId/credits', async (req, res) => {
+    const orderId = parseInt(req.params.orderId, 10);
+    const meta = await authOrder(orderId, String(req.query.token || ''));
+    if (!meta) return res.status(404).json({ message: 'Pedido não encontrado.' });
+    if (!(await isClaimed(`paid-${orderId}`))) return res.status(402).json({ message: 'Pagamento ainda não confirmado.' });
+    const contact = await loadOrderContact(orderId);
+    const total = Math.max(0, (meta.credits || 1) - 1);
+    const used = (await usedExtraSlots(orderId)).length;
+    return res.json({ total, used, remaining: Math.max(0, total - used), name: contact?.name || '' });
+  });
+
+  app.post('/api/orders/:orderId/extra', async (req, res) => {
+    const orderId = parseInt(req.params.orderId, 10);
+    const meta = await authOrder(orderId, String(req.body?.token || ''));
+    if (!meta) return res.status(404).json({ message: 'Pedido não encontrado.' });
+    if (!(await isClaimed(`paid-${orderId}`))) return res.status(402).json({ message: 'Pagamento ainda não confirmado.' });
+    if (!validGeneration(req.body?.generation)) return res.status(400).json({ message: 'Fotos ou estilo inválidos. Confira e tente de novo.' });
+
+    // Reserva um retrato do saldo (arquivo criado uma única vez: não deixa usar o mesmo duas vezes)
+    const total = Math.max(0, (meta.credits || 1) - 1);
+    let slot = 0;
+    const wanted = parseInt(String(req.body?.slot || ''), 10);
+    if (wanted >= 1 && wanted <= total) {
+      // retrato escolhido na tela do pacote
+      if (await claim(`extra-${orderId}-${wanted}`)) slot = wanted;
+      else return res.status(409).json({ message: 'Esse retrato do pacote já foi criado.' });
+    } else {
+      for (let n = 1; n <= total; n++) {
+        if (await claim(`extra-${orderId}-${n}`)) { slot = n; break; }
+      }
+    }
+    if (!slot) return res.status(409).json({ message: 'Você já usou todos os retratos do seu pacote.' });
+
+    const unitId = extraUnitId(orderId, slot);
+    const unitToken = await saveGeneration(unitId, req.body.generation, 1);
+    if (!unitToken) {
+      await alertOwner(`Pedido ${orderId}: não consegui guardar as fotos do retrato extra ${slot}. Cliente precisará reenviar.`);
+      return res.status(500).json({ message: 'Não conseguimos guardar suas fotos agora. Tente novamente em instantes.' });
+    }
+    runGeneration(unitId).catch((e) => console.error(`[Geração] ${unitId}:`, e.message));
+    const used = (await usedExtraSlots(orderId)).length;
+    return res.json({ ok: true, slot, remaining: Math.max(0, total - used) });
+  });
+
+  // Situação de cada retrato do pacote (0 = o da compra, 1.. = extras) — alimenta a tela "Seu Pack"
+  const slotStatus = (m: GenMeta | null): 'pending' | 'ready' | 'delivered' | 'failed' =>
+    !m ? 'pending' : m.status === 'delivered' ? 'delivered' : m.status === 'generated' ? 'ready' : m.status === 'abandoned' ? 'failed' : 'pending';
+
+  app.get('/api/orders/:orderId/pack', async (req, res) => {
+    const orderId = parseInt(req.params.orderId, 10);
+    const meta = await authOrder(orderId, String(req.query.token || ''));
+    if (!meta) return res.status(404).json({ message: 'Pedido não encontrado.' });
+    if (!(await isClaimed(`paid-${orderId}`))) return res.status(402).json({ message: 'Pagamento ainda não confirmado.' });
+    const contact = await loadOrderContact(orderId);
+    const total = meta.credits || 1;
+    const used = new Set(await usedExtraSlots(orderId));
+    const slots: { n: number; status: string }[] = [{ n: 0, status: slotStatus(meta) }];
+    for (let n = 1; n < total; n++) {
+      slots.push({ n, status: used.has(n) ? slotStatus(await loadGenMeta(extraUnitId(orderId, n))) : 'empty' });
+    }
+    return res.json({ total, name: contact?.name || '', phone: contact?.phone || '', slots });
+  });
+
+  app.get('/api/orders/:orderId/pack/:slot/image', async (req, res) => {
+    const orderId = parseInt(req.params.orderId, 10);
+    const slot = parseInt(req.params.slot, 10);
+    const meta = await authOrder(orderId, String(req.query.token || ''));
+    if (!meta || !(slot >= 0 && slot < (meta.credits || 1))) return res.status(404).json({ status: 'not_found' });
+    const unitId = slot === 0 ? orderId : extraUnitId(orderId, slot);
+    const m = slot === 0 ? meta : await loadGenMeta(unitId);
+    if (!m || (m.status !== 'generated' && m.status !== 'delivered')) return res.json({ status: 'pending' });
+    const { data, error } = await PB().download(`results/${unitId}.png`);
+    if (error || !data) return res.json({ status: 'pending' });
+    return res.json({ status: 'ready', delivered: m.status === 'delivered', mimeType: 'image/png', imageBase64: Buffer.from(await data.arrayBuffer()).toString('base64') });
+  });
+
+  // ── Retomada do pedido (link do WhatsApp quando o Pix expirou): devolve fotos, estilo e contato ──
+  app.get('/api/orders/:orderId/resume', async (req, res) => {
+    const orderId = parseInt(req.params.orderId, 10);
+    const meta = await authOrder(orderId, String(req.query.token || ''));
+    if (!meta) return res.status(404).json({ message: 'Pedido não encontrado.' });
+    if (await isClaimed(`paid-${orderId}`)) return res.status(409).json({ message: 'Esse pedido já foi pago.' });
+    const images = await loadInputImages(meta);
+    if (images.length === 0) return res.status(410).json({ message: 'As fotos desse pedido expiraram.' });
+    const contact = await loadOrderContact(orderId);
+    return res.json({
+      moldId: meta.moldId, subStyle: meta.subStyle, finish: meta.finish, credits: meta.credits || 1,
+      name: contact?.name || '', phone: contact?.phone || '', images,
+    });
+  });
+
+  // ── Trocar o WhatsApp de entrega (cliente digitou errado). Exige o token do pedido. ──
+  app.post('/api/orders/:orderId/phone', async (req, res) => {
+    const orderId = parseInt(req.params.orderId, 10);
+    const token = String(req.body?.token || '');
+    const digits = String(req.body?.phone || '').replace(/\D/g, '');
+    const meta = orderId ? await loadGenMeta(orderId) : null;
+    const a = Buffer.from(token);
+    const b = Buffer.from(meta?.token || '');
+    if (!meta || a.length === 0 || a.length !== b.length || !timingSafeEqual(a, b)) {
+      return res.status(404).json({ message: 'Pedido não encontrado.' });
+    }
+    if (digits.length < 10 || digits.length > 13) return res.status(400).json({ message: 'Número de WhatsApp inválido.' });
+    const changes = phoneChanges.get(orderId) || 0;
+    if (changes >= 3) return res.status(429).json({ message: 'Limite de trocas atingido. Fale com o nosso suporte.' });
+    const contact = await loadOrderContact(orderId);
+    if (!contact) return res.status(404).json({ message: 'Pedido não encontrado.' });
+    phoneChanges.set(orderId, changes + 1);
+    await saveOrderContact({ ...contact, phone: digits });
+    console.log(`[Pedido] WhatsApp trocado — orderId=${orderId} novo=${normalizePhone(digits)}`);
+
+    // Se o retrato já foi enviado ao número antigo, envia de novo ao novo número.
+    let resent = false;
+    if (meta.status === 'delivered') {
+      try {
+        const { data } = await PB().download(`results/${orderId}.png`);
+        if (data) {
+          const b64 = Buffer.from(await data.arrayBuffer()).toString('base64');
+          await sendImage(digits, `data:image/png;base64,${b64}`, { caption: portraitCaption(contact.name) });
+          resent = true;
+        }
+      } catch (e: any) {
+        return res.status(502).json({ message: 'Número salvo, mas não consegui enviar agora. Tente de novo em instantes.' });
+      }
+    }
+    return res.json({ ok: true, resent });
+  });
+
   // ── Consulta status do pagamento ──
   app.get('/api/payments/status/:orderId', async (req, res) => {
     try {
@@ -456,6 +1107,7 @@ export async function registerRoutes(
       if (!orderId) return res.status(400).json({ message: 'orderId inválido.' });
       const status = await appmaxGetOrderStatus(orderId);
       const paid = status === 'paid' || status === 'PAID' || status === 'aprovado' || status === 'APPROVED';
+      if (paid) handlePaid(orderId).catch((e) => console.error(`[Status] Erro ao confirmar pedido ${orderId}:`, e.message));
       return res.json({ status, paid });
     } catch (err: any) {
       return res.status(500).json({ message: err.message });
@@ -489,13 +1141,16 @@ export async function registerRoutes(
       if (!name || !email || !cpf || !amount || !description || !card) {
         return res.status(400).json({ message: 'Preencha todos os campos obrigatórios.' });
       }
-      if (!validatePrice(amount)) {
+      if (!validatePrice(amount) || !priceAllowedHere(amount, req.hostname)) {
         return res.status(400).json({ message: 'Valor inválido.' });
       }
       const customer = await appmaxGetOrCreateCustomer({ name, email, cpf, phone: phone || '11999999999' });
       const order = await appmaxCreateOrder(customer.id, description, amount);
       await appmaxCreateCreditCard(order.id, customer.id, cpf, card);
-      return res.json({ status: 'APPROVED', orderId: order.id });
+      await saveOrderContact({ orderId: order.id, phone: phone || '', name, description, amount: Number(amount), createdAt: Date.now() });
+      const orderToken = await saveGeneration(order.id, req.body.generation, creditsFor(amount, description));
+      handlePaid(order.id).catch((e) => console.error(`[Cartão] Erro ao confirmar pedido ${order.id}:`, e.message));
+      return res.json({ status: 'APPROVED', orderId: order.id, orderToken: orderToken || undefined, serverGeneration: !!orderToken });
     } catch (err: any) {
       console.error('AppMax Card error:', err.message);
       res.status(400).json({ message: err.message || 'Cartão recusado. Verifique os dados.' });
@@ -546,41 +1201,17 @@ export async function registerRoutes(
     const rawPhone = phone.replace(/\D/g, '');
     const normalizedPhone = rawPhone.startsWith('55') ? rawPhone : `55${rawPhone}`;
 
-    const { ZAPI_INSTANCE_ID, ZAPI_TOKEN, ZAPI_CLIENT_TOKEN } = process.env;
-    if (!ZAPI_INSTANCE_ID || !ZAPI_TOKEN || !ZAPI_CLIENT_TOKEN) {
-      return res.status(500).json({ message: 'Z-API não configurado.' });
-    }
-
     markPortraitSending(id);
 
     try {
-      const zapiUrl = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-image`;
-
-      const response = await fetch(zapiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Client-Token': ZAPI_CLIENT_TOKEN,
-        },
-        body: JSON.stringify({
-          phone: normalizedPhone,
-          image: imageBase64,
-          caption: sendCaption ? `Olá ${name || ''}! 🎨\n\nSeu retrato *retravium* está pronto! ✨\n\nQualquer dúvida é só falar aqui. 😊`.replace('Olá !', 'Olá!') : undefined,
-        }),
-        signal: AbortSignal.timeout(30_000),
-      });
-
-      if (!response.ok) {
-        const text = await response.text().catch(() => '');
-        throw new Error(`Z-API retornou ${response.status}: ${text}`);
-      }
-
+      await sendImage(normalizedPhone, imageBase64, { caption: sendCaption ? portraitCaption(name) : undefined });
       markPortraitSent(id);
+      scheduleUpsell(phone, name || '');
       return res.json({ success: true });
     } catch (err: any) {
       markPortraitSendFailed(id);
       console.error('[WhatsApp] Erro ao enviar:', err.message);
-      return res.status(502).json({ message: 'Erro ao enviar para o WhatsApp. Tente novamente.' });
+      return res.status(err.notConnected ? 503 : 502).json({ message: 'Erro ao enviar para o WhatsApp. Tente novamente.' });
     }
   });
 
@@ -588,30 +1219,13 @@ export async function registerRoutes(
   app.post('/api/whatsapp/portrait', async (req, res) => {
     const { phone, imageBase64, name } = req.body;
     if (!phone || !imageBase64) return res.status(400).json({ message: 'phone e imageBase64 são obrigatórios.' });
-    const { ZAPI_INSTANCE_ID, ZAPI_TOKEN, ZAPI_CLIENT_TOKEN } = process.env;
-    if (!ZAPI_INSTANCE_ID || !ZAPI_TOKEN || !ZAPI_CLIENT_TOKEN) return res.status(500).json({ message: 'Z-API não configurado.' });
-    const rawPhone = phone.replace(/\D/g, '');
-    const normalizedPhone = rawPhone.startsWith('55') ? rawPhone : `55${rawPhone}`;
     try {
-      const zapiUrl = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-image`;
-      const response = await fetch(zapiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Client-Token': ZAPI_CLIENT_TOKEN },
-        body: JSON.stringify({
-          phone: normalizedPhone,
-          image: imageBase64,
-          caption: `Olá ${name || ''}! 🎨\n\nSeu retrato *retravium* está pronto! ✨\n\nQualquer dúvida é só falar aqui. 😊`.replace('Olá !', 'Olá!'),
-        }),
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!response.ok) {
-        const text = await response.text().catch(() => '');
-        throw new Error(`Z-API retornou ${response.status}: ${text}`);
-      }
+      await sendImage(phone, imageBase64, { caption: portraitCaption(name) });
+      scheduleUpsell(phone, name || '');
       return res.json({ success: true });
     } catch (err: any) {
       console.error('[WhatsApp portrait] Erro:', err.message);
-      return res.status(502).json({ message: 'Erro ao enviar para o WhatsApp. Tente novamente.' });
+      return res.status(err.notConnected ? 503 : 502).json({ message: 'Erro ao enviar para o WhatsApp. Tente novamente.' });
     }
   });
 
@@ -619,22 +1233,8 @@ export async function registerRoutes(
   app.post('/api/test/viewonce', async (req, res) => {
     const { phone, imageBase64 } = req.body;
     if (!phone || !imageBase64) return res.status(400).json({ message: 'phone e imageBase64 são obrigatórios.' });
-    const { ZAPI_INSTANCE_ID, ZAPI_TOKEN, ZAPI_CLIENT_TOKEN } = process.env;
-    if (!ZAPI_INSTANCE_ID || !ZAPI_TOKEN || !ZAPI_CLIENT_TOKEN) return res.status(500).json({ message: 'Z-API não configurado.' });
-    const rawPhone = phone.replace(/\D/g, '');
-    const normalizedPhone = rawPhone.startsWith('55') ? rawPhone : `55${rawPhone}`;
     try {
-      const zapiUrl = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-image`;
-      const response = await fetch(zapiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Client-Token': ZAPI_CLIENT_TOKEN },
-        body: JSON.stringify({ phone: normalizedPhone, image: imageBase64, viewOnce: true }),
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!response.ok) {
-        const text = await response.text().catch(() => '');
-        throw new Error(`Z-API ${response.status}: ${text}`);
-      }
+      await sendImage(phone, imageBase64, { viewOnce: true });
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(502).json({ message: err.message });
@@ -645,23 +1245,18 @@ export async function registerRoutes(
   app.post('/api/whatsapp/text', async (req, res) => {
     const { phone, message } = req.body;
     if (!phone || !message) return res.status(400).json({ message: 'phone e message são obrigatórios.' });
-    const { ZAPI_INSTANCE_ID, ZAPI_TOKEN, ZAPI_CLIENT_TOKEN } = process.env;
-    if (!ZAPI_INSTANCE_ID || !ZAPI_TOKEN || !ZAPI_CLIENT_TOKEN) return res.status(500).json({ message: 'Z-API não configurado.' });
-    const rawPhone = phone.replace(/\D/g, '');
-    const normalizedPhone = rawPhone.startsWith('55') ? rawPhone : `55${rawPhone}`;
     try {
-      const zapiUrl = `https://api.z-api.io/instances/${ZAPI_INSTANCE_ID}/token/${ZAPI_TOKEN}/send-text`;
-      const response = await fetch(zapiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Client-Token': ZAPI_CLIENT_TOKEN },
-        body: JSON.stringify({ phone: normalizedPhone, message }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!response.ok) throw new Error(`Z-API ${response.status}`);
+      await sendText(phone, message);
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(502).json({ message: err.message });
     }
+  });
+
+  // Estado do WhatsApp (conectado ou não) — sem enviar nada
+  app.get('/api/whatsapp/status', async (_req, res) => {
+    const st = await getWhatsappStatus();
+    return res.json({ connected: st.connected });
   });
 
   // ── Salvar pedido no Google Sheets ───────────────────────────────────────────
@@ -679,7 +1274,12 @@ export async function registerRoutes(
   });
 
   // Inicialização: cria bucket no Supabase e limpa metadados antigos
+  getWhatsappStatus().then((st) => {
+    if (st.connected) console.log('[WhatsApp] Z-API conectado.');
+    else console.warn(`[WhatsApp] ⚠️ Z-API DESCONECTADO (${st.detail}). Nenhuma mensagem sai até reconectar o QR Code no painel do Z-API.`);
+  });
   ensureBucket();
+  ensurePrivateBucket();
   cleanupOldPortraits();
   ensureSheetHeaders();
 

@@ -1,0 +1,10 @@
+# Fora do deploy: outros produtos, rascunhos e material de referência
+export_project/
+Referencias/
+fotos-animadas/
+betrank/
+.planning/
+.canvas/
+.claude/
+*.md
+n8n-workflow-whatsapp.json

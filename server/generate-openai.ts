@@ -1,6 +1,6 @@
 /**
  * generate-openai.ts
- * Geração direta via OpenAI gpt-image-2 (sem passar pelo fal.ai)
+ * Geração direta via OpenAI gpt-image-2.6-flare (sem passar pelo fal.ai)
  * Low quality — ~$0.011-0.015/imagem, aceita múltiplas fotos de referência
  */
 
@@ -37,13 +37,13 @@ export async function generatePortraitOpenAI(
   console.log(`[openai] ${imageFiles.length} imagem(ns) preparada(s) para envio`);
 
   const response = await client.images.edit({
-    model: 'gpt-image-2',
+    model: 'gpt-image-2.6-flare',
     image: imageFiles as any,
     prompt,
     quality: 'low',
   });
 
-  console.log(`[openai] Geração concluída (gpt-image-2) — moldId=${moldId}`);
+  console.log(`[openai] Geração concluída (gpt-image-2.6-flare) — moldId=${moldId}`);
 
   const imageBase64 = response.data[0].b64_json;
   if (!imageBase64) throw new Error('OpenAI não retornou imagem na resposta.');
@@ -67,7 +67,7 @@ export async function generatePortraitCustom(
   console.log(`[openai] Custom generation — ${imageFiles.length} imagem(ns), prompt: ${prompt.slice(0, 80)}...`);
 
   const response = await client.images.edit({
-    model: 'gpt-image-2',
+    model: 'gpt-image-2.6-flare',
     image: imageFiles as any,
     prompt,
     quality: 'low',
