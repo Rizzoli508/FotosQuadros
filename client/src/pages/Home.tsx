@@ -158,7 +158,15 @@ const COUPONS: Record<string, { label: string; prices: Record<number, number> }>
 function getPromoFromHash(): string | null {
   const q = new URLSearchParams((window.location.hash.split('?')[1] || ''));
   const code = (q.get('promo') || '').toUpperCase();
-  return COUPONS[code] ? code : null;
+  if (COUPONS[code]) {
+    try { sessionStorage.setItem('retravium_promo', code); } catch { /* sem armazenamento */ }
+    return code;
+  }
+  try {
+    const saved = (sessionStorage.getItem('retravium_promo') || '').toUpperCase();
+    if (COUPONS[saved]) return saved;
+  } catch { /* sem armazenamento */ }
+  return null;
 }
 
 // IDs de exibição → molde real da API + subestilo
@@ -246,7 +254,7 @@ function FaceUploadSlot({ slot, onUpload, onRemove }: { slot: FaceSlot; onUpload
   return (
     <div className="flex flex-col items-start gap-1.5 flex-1 md:flex-none min-w-0">
       {slot.preview ? (
-        <div className="relative w-full h-28 [@media(max-height:700px)]:h-20 md:w-32 md:h-36 rounded-2xl overflow-hidden group">
+        <div className="relative w-full h-28 md:w-32 md:h-36 rounded-2xl overflow-hidden group">
           <img
             src={slot.preview}
             alt={slot.role}
@@ -267,7 +275,7 @@ function FaceUploadSlot({ slot, onUpload, onRemove }: { slot: FaceSlot; onUpload
           {...getRootProps()}
           data-testid={`upload-face-${slot.role}`}
           className={cn(
-            "relative w-full h-28 [@media(max-height:700px)]:h-20 md:w-32 md:h-36 rounded-2xl border flex flex-col items-center justify-center cursor-pointer transition-all duration-200",
+            "relative w-full h-28 md:w-32 md:h-36 rounded-2xl border flex flex-col items-center justify-center cursor-pointer transition-all duration-200",
             isDragActive
               ? "border-[#C9A96E]/60 bg-[#C9A96E]/6 scale-[1.02]"
               : "border-[#2d2620]/12 bg-[#2d2620]/[0.025] hover:border-[#C9A96E]/40 hover:bg-[#C9A96E]/4"
@@ -309,6 +317,39 @@ const MAIS_FEITOS = {
   roles: ['Pessoa 1', 'Pessoa 2'],
   molds: ['2p_1', '2p_3c', '2p_4c', '3p_1', '4p_1', 'pet_1'].map(MOLD_BY_ID),
 };
+
+// Símbolo do Pix (desenho do Simple Icons, CC0)
+function PixIcon({ className = 'w-4 h-4', color = '#32BCAD' }: { className?: string; color?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill={color} aria-hidden="true">
+      <path d="M5.283 18.36a3.505 3.505 0 0 0 2.493-1.032l3.6-3.6a.684.684 0 0 1 .946 0l3.613 3.613a3.504 3.504 0 0 0 2.493 1.032h.71l-4.56 4.56a3.647 3.647 0 0 1-5.156 0L4.85 18.36ZM18.428 5.627a3.505 3.505 0 0 0-2.493 1.032l-3.613 3.614a.67.67 0 0 1-.946 0l-3.6-3.6A3.505 3.505 0 0 0 5.283 5.64h-.434l4.573-4.572a3.646 3.646 0 0 1 5.156 0l4.559 4.559ZM1.068 9.422 3.79 6.699h1.492a2.483 2.483 0 0 1 1.744.722l3.6 3.6a1.73 1.73 0 0 0 2.443 0l3.614-3.613a2.482 2.482 0 0 1 1.744-.723h1.767l2.737 2.737a3.646 3.646 0 0 1 0 5.156l-2.736 2.736h-1.768a2.482 2.482 0 0 1-1.744-.722l-3.613-3.613a1.77 1.77 0 0 0-2.444 0l-3.6 3.6a2.483 2.483 0 0 1-1.744.722H3.791l-2.723-2.723a3.646 3.646 0 0 1 0-5.156" />
+    </svg>
+  );
+}
+
+// Prévia "bloqueada" no formato do retrato gerado (4:5). Não mostra nada da foto enviada.
+function PortraitPlaceholder({ className = '', label = 'Seu retrato' }: { className?: string; label?: string }) {
+  return (
+    <div className={`relative aspect-[4/5] overflow-hidden rounded-2xl ${className}`}
+      style={{ background: 'radial-gradient(120% 90% at 30% 20%, #f3e6c8 0%, #d9c08f 45%, #b8955a 100%)' }}>
+      <div className="absolute -top-10 -left-8 w-40 h-40 rounded-full blur-2xl opacity-60" style={{ background: '#fff6e0' }} />
+      <div className="absolute bottom-0 right-0 w-44 h-44 rounded-full blur-3xl opacity-40" style={{ background: '#8a6a2a' }} />
+      <motion.div
+        className="absolute inset-y-0 w-1/2"
+        style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent)' }}
+        initial={{ x: '-120%' }}
+        animate={{ x: '260%' }}
+        transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut', repeatDelay: 0.6 }}
+      />
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white">
+        <div className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: 'rgba(45,38,32,0.25)', backdropFilter: 'blur(4px)' }}>
+          <Lock className="w-5 h-5" />
+        </div>
+        <span className="font-serif italic text-lg drop-shadow">{label}</span>
+      </div>
+    </div>
+  );
+}
 
 type CategoryType = typeof CATEGORIES[0];
 type MoldType = CategoryType['molds'][0];
@@ -1313,6 +1354,16 @@ export default function Home() {
         </nav>
       </header>
 
+      {/* ── Faixa do cupom (link do WhatsApp) ── */}
+      {promo && COUPONS[promo] && (
+        <div className="sticky top-0 z-40 w-full px-4 py-2.5 flex items-center justify-center gap-2 text-center" style={{ background: '#2d2620' }}>
+          <span className="text-base">🎁</span>
+          <span className="text-xs sm:text-sm text-white">
+            Cupom <strong style={{ color: '#C9A96E' }}>{promo}</strong> ativo: <strong>{COUPONS[promo].label}</strong> no seu retrato — já aplicado no pagamento
+          </span>
+        </div>
+      )}
+
       {/* ── Faixa persistente do pack ── */}
       {packTotal > 0 && !packScreenOpen && (
         <div className="sticky top-0 z-50 w-full px-4 py-3 flex items-center justify-between gap-4" style={{ background: '#C9A96E' }}>
@@ -1599,17 +1650,17 @@ export default function Home() {
                 </div>
 
                 {/* Headline */}
-                <h1 className="font-serif text-2xl md:text-4xl lg:text-5xl leading-tight mb-1 text-center" style={{ color: '#2d2620' }}>
+                <h1 className="font-serif text-2xl [@media(max-height:700px)]:text-xl md:text-4xl lg:text-5xl leading-tight mb-1 text-center" style={{ color: '#2d2620' }}>
                   Eternize <em style={{ color: '#C9A96E' }}>{(openMold as any).headlineLabel ?? openMold.label}</em><br />
                   em uma Obra Atemporal.
                 </h1>
-                <p className="text-xs mb-4 font-light text-center" style={{ color: 'rgba(45,38,32,0.5)' }}>
+                <p className="text-xs mb-4 [@media(max-height:700px)]:mb-2 font-light text-center" style={{ color: 'rgba(45,38,32,0.5)' }}>
                   Prévia gratuita
                 </p>
 
                 {/* Upload / Loading inline */}
                 {!isGenerating && (
-                  <p className="text-sm mb-3 font-medium tracking-wide text-center" style={{ color: 'rgba(45,38,32,0.5)' }}>
+                  <p className="text-sm [@media(max-height:700px)]:text-xs mb-3 [@media(max-height:700px)]:mb-2 font-medium tracking-wide text-center" style={{ color: 'rgba(45,38,32,0.5)' }}>
                     Envie uma foto do grupo ou separada de cada pessoa.
                   </p>
                 )}
@@ -1681,7 +1732,7 @@ export default function Home() {
                   onClick={handleGenerateClick}
                   data-testid="button-submit-order"
                   className={cn(
-                    "w-full max-w-sm mx-auto block py-3.5 font-sans font-semibold tracking-widest uppercase text-sm rounded-xl text-white transition-all",
+                    "w-full max-w-sm mx-auto block py-3.5 [@media(max-height:700px)]:py-3 font-sans font-semibold tracking-widest uppercase text-sm rounded-xl text-white transition-all",
                     hasAtLeastOnePhoto && !isGenerating && !(generatedImage && singleRegenCount >= 1) ? "cursor-pointer hover:opacity-90" : "opacity-40 cursor-not-allowed"
                   )}
                   style={{ background: '#C9A96E' }}
@@ -1690,7 +1741,7 @@ export default function Home() {
                 </button>
 
                 {/* Prova social */}
-                <div className="mt-4 flex items-center justify-center gap-2">
+                <div className="mt-4 [@media(max-height:700px)]:mt-2 flex items-center justify-center gap-2">
                   <div className="flex gap-0.5">{[1,2,3,4,5].map(s => <span key={s} style={{ color: '#C9A96E', fontSize: '12px' }}>★</span>)}</div>
                   <span className="text-[11px] font-light tracking-wide" style={{ color: 'rgba(45,38,32,0.4)' }}>Mais de 10.000 retratos gerados</span>
                 </div>
@@ -1766,18 +1817,39 @@ export default function Home() {
               </div>
 
               {/* Checklist — reaproveita loadingPhrases já existentes */}
-              <ul className="mt-8 space-y-2 text-sm text-left inline-block">
-                {loadingPhrases.map((p) => {
+              <ul className="mt-8 space-y-3 text-sm text-left self-center">
+                {loadingPhrases.map((p, i) => {
                   const done = genProgress >= p.minProgress;
+                  const active = !done && (i === 0 || genProgress >= loadingPhrases[i - 1].minProgress);
                   return (
-                    <li
+                    <motion.li
                       key={p.text}
-                      className={done ? "font-medium" : ""}
-                      style={{ color: done ? '#2d2620' : 'rgba(45,38,32,0.35)' }}
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.15 * i, duration: 0.4 }}
+                      className="flex items-center gap-3"
                     >
-                      {done ? "✓ " : ""}
-                      {p.text}
-                    </li>
+                      <span
+                        className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors duration-300"
+                        style={{ background: done ? '#C9A96E' : 'transparent', border: done ? 'none' : '1.5px solid rgba(45,38,32,0.18)' }}
+                      >
+                        {done ? (
+                          <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 400, damping: 15 }}>
+                            <Check className="w-3 h-3 text-white" />
+                          </motion.span>
+                        ) : active ? (
+                          <span className="w-2 h-2 rounded-full animate-ping" style={{ background: '#C9A96E' }} />
+                        ) : null}
+                      </span>
+                      <motion.span
+                        className={done ? 'font-medium' : ''}
+                        style={{ color: done || active ? '#2d2620' : 'rgba(45,38,32,0.35)' }}
+                        animate={active ? { opacity: [0.45, 1, 0.45] } : { opacity: 1 }}
+                        transition={active ? { repeat: Infinity, duration: 1.6, ease: 'easeInOut' } : { duration: 0.3 }}
+                      >
+                        {p.text}
+                      </motion.span>
+                    </motion.li>
                   );
                 })}
               </ul>
@@ -1806,11 +1878,7 @@ export default function Home() {
               </p>
 
               <div className="mt-10 flex justify-center">
-                <img
-                  src={faceSlots.find(s => s.preview)?.preview || ''}
-                  alt="Prévia borrada"
-                  className="w-56 sm:w-72 rounded-xl blur-md select-none pointer-events-none"
-                />
+                <PortraitPlaceholder className="w-56 sm:w-72 shadow-xl" />
               </div>
 
               <button
@@ -1911,13 +1979,17 @@ export default function Home() {
                   className="relative overflow-hidden rounded-2xl shadow-2xl shadow-primary/10 select-none"
                   onContextMenu={e => e.preventDefault()}
                 >
-                  <img
-                    src={generatedImage || faceSlots.find(s => s.preview)?.preview || ''}
-                    alt="Retrato Gerado"
-                    className={cn("w-full block pointer-events-none", !generatedImage && "blur-xl scale-105")}
-                    draggable={false}
-                    onContextMenu={e => e.preventDefault()}
-                  />
+                  {generatedImage ? (
+                    <img
+                      src={generatedImage}
+                      alt="Retrato Gerado"
+                      className="w-full block pointer-events-none"
+                      draggable={false}
+                      onContextMenu={e => e.preventDefault()}
+                    />
+                  ) : (
+                    <PortraitPlaceholder label="Liberado após o pagamento" />
+                  )}
                   {/* Marca d'água tiled — só na prévia real (pós-pagamento seria removida) */}
                   {generatedImage && <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
                     {[0,1,2,3,4,5,6].map(row => (
@@ -2370,7 +2442,19 @@ export default function Home() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-xs sm:text-sm font-medium text-gray-600 leading-relaxed">{checkoutProduct?.description}</p>
-                      <p className="text-sm sm:text-lg font-bold text-gray-900 mt-1">R$ {checkoutProduct?.amount},00</p>
+                      <p className="text-sm sm:text-lg font-bold text-gray-900 mt-1">
+                        {promo && COUPONS[promo] && (
+                          <span className="mr-2 text-xs sm:text-sm font-medium line-through text-gray-400">
+                            R$ {PACKS.find(p => p.id === selectedPackId)?.price},00
+                          </span>
+                        )}
+                        R$ {checkoutProduct?.amount},00
+                      </p>
+                      {promo && COUPONS[promo] && (
+                        <p className="mt-1 inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold px-2 py-0.5 rounded-full" style={{ background: '#eef7f0', color: '#3a7d52' }}>
+                          🎁 Cupom {promo} aplicado ({COUPONS[promo].label})
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -2450,7 +2534,7 @@ export default function Home() {
                             )}
                             style={payMethod === m ? { color: '#C9A96E' } : {}}
                           >
-                            <span className="text-base">{m === 'PIX' ? '⚡' : '💳'}</span>
+                            {m === 'PIX' ? <PixIcon className="w-4 h-4" /> : <span className="text-base">💳</span>}
                             {m === 'PIX' ? 'Pix' : 'Crédito'}
                           </button>
                         ))}
@@ -2461,7 +2545,7 @@ export default function Home() {
                         <div className="rounded-xl p-4" style={{ background: '#faf8f4', border: '1px solid #efe8d8' }}>
                           <div className="flex items-start gap-3 mb-3">
                             <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: 'rgba(201,169,110,0.15)' }}>
-                              <span className="text-xl">⚡</span>
+                              <PixIcon className="w-5 h-5" />
                             </div>
                             <div>
                               <p className="font-semibold text-gray-900 text-sm">Pix — Instantâneo</p>
@@ -2805,7 +2889,7 @@ export default function Home() {
                       : !checkoutIsLastPage
                         ? 'Continuar →'
                         : payMethod === 'PIX'
-                          ? '⚡ Gerar QR Code Pix'
+                          ? <span className="inline-flex items-center gap-2"><PixIcon className="w-4 h-4" color="#ffffff" />Gerar QR Code Pix</span>
                           : `💳 Pagar R$ ${checkoutProduct?.amount},00`
                     }
                   </button>
@@ -3048,7 +3132,7 @@ export default function Home() {
 
                 {/* Imagem: borrada enquanto o retrato não fica pronto */}
                 <div className="mt-8 flex justify-center">
-                  <div className="relative w-64 sm:w-80 rounded-2xl overflow-hidden shadow-xl" style={{ background: '#efe7d8' }}>
+                  <div className="relative w-64 sm:w-80 aspect-[4/5] rounded-2xl overflow-hidden shadow-xl" style={{ background: '#efe7d8' }}>
                     {img ? (
                       <motion.img
                         key="ready"
@@ -3061,7 +3145,7 @@ export default function Home() {
                       />
                     ) : (
                       <>
-                        <img src={blurSrc} alt="" className="w-full h-full object-cover blur-xl scale-110 select-none pointer-events-none" />
+                        <PortraitPlaceholder label="" />
                         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3" style={{ background: 'rgba(250,248,244,0.35)' }}>
                           <div className="w-9 h-9 rounded-full border-4 border-t-transparent animate-spin" style={{ borderColor: '#C9A96E', borderTopColor: 'transparent' }} />
                           <span className="text-xs font-semibold tracking-wide" style={{ color: '#6b5530' }}>Criando seu retrato…</span>
