@@ -2,6 +2,8 @@ import type { Config } from "tailwindcss";
 
 export default {
   darkMode: ["class"],
+  // No celular, "hover:" só vale em aparelho com mouse — senão o 1º toque só "passa o mouse" e o botão precisa de dois toques
+  future: { hoverOnlyWhenSupported: true },
   content: ["./client/index.html", "./client/src/**/*.{js,jsx,ts,tsx}"],
   theme: {
     extend: {

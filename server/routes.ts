@@ -526,7 +526,8 @@ export async function registerRoutes(
       const { data, error } = await PB().download(`results/${orderId}.png`);
       if (error || !data) throw new Error('retrato gerado não encontrado');
       const b64 = Buffer.from(await data.arrayBuffer()).toString('base64');
-      await sendImage(contact.phone, `data:image/png;base64,${b64}`, { caption: portraitCaption(contact.name) });
+      // Só o 1º retrato leva a saudação; os extras do pacote vão sem texto (o aviso de quanto falta vem depois)
+      await sendImage(contact.phone, `data:image/png;base64,${b64}`, orderId >= EXTRA_BASE ? {} : { caption: portraitCaption(contact.name) });
       meta.status = 'delivered';
       meta.deliveredAt = Date.now();
       await saveGenMeta(meta);

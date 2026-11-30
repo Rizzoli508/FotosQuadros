@@ -90,6 +90,7 @@ const CATEGORIES = [
     slots: 2,
     roles: ['Mãe', 'Filho/Filha'],
     special: true,
+    hidden: true,
     molds: [
       { id: 'mae_1', label: 'Mãe & Filha', headlineLabel: 'Mãe & Filha', image: motherDaughterImg,      intimoImage: motherDaughterImg,      colorImage: motherDaughterColorImg },
       { id: 'mae_2', label: 'Mãe & Filha', headlineLabel: 'Mãe & Filha', image: motherDaughterIntimoImg, intimoImage: motherDaughterIntimoImg, colorImage: motherDaughterIntimoColorImg },
@@ -227,23 +228,25 @@ function getUrlMoldId(): string | null {
   return URL_MOLD_MAP[window.location.pathname] ?? null;
 }
 
-function FaceUploadSlot({ slot, onUpload, onRemove }: { slot: FaceSlot; onUpload: (file: File) => void; onRemove: () => void }) {
+function FaceUploadSlot({ slot, onUpload, onRemove }: { slot: FaceSlot; onUpload: (files: File[]) => void; onRemove: () => void }) {
   const onDrop = useCallback((acceptedFiles: File[]) => {
     if (acceptedFiles.length > 0) {
-      onUpload(acceptedFiles[0]);
+      onUpload(acceptedFiles);
     }
   }, [onUpload]);
 
+  // Aceita várias fotos de uma vez (sem limite aqui): quem decide quantas cabem no estilo é handleFaceUpload.
+  // Com maxFiles: 1 o navegador recusava TODAS quando a pessoa escolhia duas fotos juntas.
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: { 'image/*': ['.jpeg', '.jpg', '.png', '.webp'] },
-    maxFiles: 1,
+    multiple: true,
   });
 
   return (
     <div className="flex flex-col items-start gap-1.5 flex-1 md:flex-none min-w-0">
       {slot.preview ? (
-        <div className="relative w-full h-28 md:w-32 md:h-36 rounded-2xl overflow-hidden group">
+        <div className="relative w-full h-28 [@media(max-height:700px)]:h-20 md:w-32 md:h-36 rounded-2xl overflow-hidden group">
           <img
             src={slot.preview}
             alt={slot.role}
@@ -264,7 +267,7 @@ function FaceUploadSlot({ slot, onUpload, onRemove }: { slot: FaceSlot; onUpload
           {...getRootProps()}
           data-testid={`upload-face-${slot.role}`}
           className={cn(
-            "relative w-full h-28 md:w-32 md:h-36 rounded-2xl border flex flex-col items-center justify-center cursor-pointer transition-all duration-200",
+            "relative w-full h-28 [@media(max-height:700px)]:h-20 md:w-32 md:h-36 rounded-2xl border flex flex-col items-center justify-center cursor-pointer transition-all duration-200",
             isDragActive
               ? "border-[#C9A96E]/60 bg-[#C9A96E]/6 scale-[1.02]"
               : "border-[#2d2620]/12 bg-[#2d2620]/[0.025] hover:border-[#C9A96E]/40 hover:bg-[#C9A96E]/4"
@@ -292,12 +295,20 @@ function FaceUploadSlot({ slot, onUpload, onRemove }: { slot: FaceSlot; onUpload
 }
 
 const LOADING_REVIEWS = [
-  { name: 'Patricia Nunes', location: 'Rio de Janeiro, RJ', initials: 'PN', color: '#4A6B5C', photo: reviewMaeFilha2Img, text: '"Presentei minha mãe no Dia das Mães com o quadro. Ela ficou sem palavras. Presente mais especial que já fiz!"' },
-  { name: 'Rafael Mendes', location: 'São Paulo, SP', initials: 'RM', color: '#8B6F47', photo: reviewDogImg, text: '"Fiz do meu cachorro e ficou uma obra de arte! Emoldurei e tá na sala, todo mundo pergunta onde comprei."' },
+  { name: 'Patricia Nunes', location: 'Rio de Janeiro, RJ', initials: 'PN', color: '#4A6B5C', photo: reviewMaeFilha2Img, text: '"Presentei minha mãe com o retrato. Ela ficou sem palavras. Presente mais especial que já fiz!"' },
+  { name: 'Rafael Mendes', location: 'São Paulo, SP', initials: 'RM', color: '#8B6F47', photo: reviewDogImg, text: '"Fiz do meu cachorro e ficou uma obra de arte! Todo mundo pergunta como eu consegui."' },
   { name: 'Fernanda Lima', location: 'Belo Horizonte, MG', initials: 'FL', color: '#7A5C8B', photo: reviewFamilia3Img, text: '"O retrato da minha família ficou perfeito. Já estou pedindo o segundo!"' },
-  { name: 'Camila Rocha', location: 'Curitiba, PR', initials: 'CR', color: '#3D5C8B', photo: reviewFilhaPaiImg, text: '"Fiz de presente pro meu pai no Dia dos Pais. Ele ficou emocionado, nunca vi ele assim!"' },
-  { name: 'Juliana Ferreira', location: 'Florianópolis, SC', initials: 'JF', color: '#8B4A5C', photo: reviewMaeFilhaImg, text: '"Presentei minha mãe no Dia das Mães com o quadro. Ela chorou na hora que abriu. Melhor presente que já dei na vida."' },
+  { name: 'Camila Rocha', location: 'Curitiba, PR', initials: 'CR', color: '#3D5C8B', photo: reviewFilhaPaiImg, text: '"Fiz de presente pro meu pai. Ele ficou emocionado, nunca vi ele assim!"' },
+  { name: 'Juliana Ferreira', location: 'Florianópolis, SC', initials: 'JF', color: '#8B4A5C', photo: reviewMaeFilhaImg, text: '"Mandei pra minha mãe no WhatsApp e ela chorou na hora que viu. Melhor presente que já dei!"' },
 ];
+
+const MOLD_BY_ID = (id: string) => CATEGORIES.flatMap(c => c.molds).find(m => m.id === id)!;
+const MAIS_FEITOS = {
+  title: '⭐ Mais feitos',
+  slots: 2,
+  roles: ['Pessoa 1', 'Pessoa 2'],
+  molds: ['2p_1', '2p_3c', '2p_4c', '3p_1', '4p_1', 'pet_1'].map(MOLD_BY_ID),
+};
 
 type CategoryType = typeof CATEGORIES[0];
 type MoldType = CategoryType['molds'][0];
@@ -367,18 +378,22 @@ function CategorySection({ category, onOpenStyle }: { category: CategoryType; on
           >
             <div className="w-full aspect-[3/4] bg-primary rounded-xl shadow-xl relative overflow-hidden mb-3">
               {mold.image ? (
-                <AnimatePresence mode="sync" initial={false}>
-                  <motion.img
-                    key={showColor ? 'color' : 'bw'}
-                    src={getImgSrc(mold)}
+                <>
+                  <img
+                    src={mold.image}
                     alt={mold.label}
                     className={`absolute inset-0 w-full h-full object-cover ${(mold.id === '3p_3' || mold.id === '4p_2') ? 'scale-110' : ''}`}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.9 }}
                   />
-                </AnimatePresence>
+                  {(mold as any).colorImage && (
+                    <img
+                      src={(mold as any).colorImage}
+                      alt=""
+                      aria-hidden="true"
+                      className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[900ms] ${(mold.id === '3p_3' || mold.id === '4p_2') ? 'scale-110' : ''}`}
+                      style={{ opacity: showColor ? 1 : 0 }}
+                    />
+                  )}
+                </>
               ) : (
                 <div className="absolute inset-4 border border-white/10 flex items-center justify-center">
                   <Camera className="w-6 h-6 text-white/20" />
@@ -419,7 +434,7 @@ const FINAL_SHOWCASE: (string | null)[] = [ex1, ex2, ex3, ex4, ex5, ex6];
 
 // Tema Black Friday na faixa de urgência e no selo do botão fixo da página final.
 // Depois da campanha, troque para false que volta para "Seu desconto de X% expira em".
-const BLACK_FRIDAY = true;
+const BLACK_FRIDAY = false;
 
 // ⚠️ TESTE DE PAGAMENTO: o checkout cobra R$ 1,00 em qualquer pacote (a página continua mostrando
 // os preços normais) — mas SÓ no localhost e no endereço de teste do Railway (*.up.railway.app).
@@ -511,6 +526,7 @@ export default function Home() {
   const [serverDelivered, setServerDelivered] = useState(false);
   // Página dedicada de "Pedido confirmado" (aparece logo após pagar, no lugar do carregamento)
   const [orderPageOpen, setOrderPageOpen] = useState(false);
+  const [uploadNote, setUploadNote] = useState('');
   // Modo "próximo retrato do pacote": aberto pelo link do WhatsApp (#proximo?orderId=…&token=…)
   const [packResume, setPackResume] = useState<{ id: number; token: string; name: string } | null>(null);
   const [packResumeError, setPackResumeError] = useState('');
@@ -1199,9 +1215,23 @@ export default function Home() {
     }
   };
 
-  const handleFaceUpload = (index: number, file: File) => {
-    const preview = URL.createObjectURL(file);
-    setFaceSlots(prev => prev.map((s, i) => i === index ? { ...s, file, preview } : s));
+  // Várias fotos de uma vez: a 1ª vai para o espaço clicado e as outras para os próximos espaços vazios.
+  // O que passar da quantidade de fotos do estilo é ignorado, com um aviso.
+  const handleFaceUpload = (index: number, files: File[]) => {
+    const total = faceSlots.length;
+    const order = [index, ...Array.from({ length: total }, (_, i) => i).filter(i => i !== index)];
+    const targets = order.filter(i => i === index || !faceSlots[i].preview);
+    const used = files.slice(0, targets.length);
+    const assign = new Map<number, File>();
+    used.forEach((f, k) => assign.set(targets[k], f));
+    setFaceSlots(prev => prev.map((s, i) => {
+      const f = assign.get(i);
+      return f ? { ...s, file: f, preview: URL.createObjectURL(f) } : s;
+    }));
+    if (files.length > used.length) {
+      setUploadNote(`Esse estilo aceita ${total === 1 ? '1 foto' : `até ${total} fotos`}. Usamos ${used.length === 1 ? 'a primeira' : `as primeiras ${used.length}`}.`);
+      setTimeout(() => setUploadNote(''), 5000);
+    } else setUploadNote('');
   };
 
   const handleFaceRemove = (index: number) => {
@@ -1272,9 +1302,9 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col font-sans">
-      <header className="w-full py-6 px-6 md:px-12 flex items-center justify-between z-10 relative">
+      <header className="w-full py-3 md:py-6 px-5 md:px-12 flex items-center justify-between z-10 relative">
         <div className="flex items-center">
-          <span className="font-serif text-3xl italic cursor-pointer hover:opacity-70 transition-opacity" style={{ color: '#C9A96E', letterSpacing: '0.05em', fontWeight: 400 }} onClick={handleGoHome}>retravium</span>
+          <span className="font-serif text-2xl md:text-3xl italic cursor-pointer hover:opacity-70 transition-opacity" style={{ color: '#C9A96E', letterSpacing: '0.05em', fontWeight: 400 }} onClick={handleGoHome}>retravium</span>
         </div>
         <nav className="hidden md:flex gap-8 text-sm font-medium tracking-wide text-foreground/80">
           <a href="#como-funciona" data-testid="link-como-funciona" className="hover-elevate">Como Funciona</a>
@@ -1313,12 +1343,12 @@ export default function Home() {
       )}
 
       <main className="flex-1">
-        <section className="pt-16 pb-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto flex flex-col items-center text-center">
+        <section className="pt-5 pb-8 md:pt-16 md:pb-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto flex flex-col items-center text-center">
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.8, ease: "easeOut" }}
-            className="inline-block mb-6 px-4 py-1.5 rounded-full border border-accent/30 bg-accent/5 text-accent text-xs font-semibold tracking-widest uppercase"
+            className="inline-block mb-4 md:mb-6 px-4 py-1.5 rounded-full border border-accent/30 bg-accent/5 text-accent text-xs font-semibold tracking-widest uppercase"
           >
             Eternize Quem Você Ama
           </motion.div>
@@ -1327,7 +1357,7 @@ export default function Home() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.1 }}
-            className="text-5xl md:text-7xl lg:text-8xl font-serif text-primary text-balance leading-tight max-w-5xl italic"
+            className="text-[2.15rem] sm:text-5xl md:text-7xl lg:text-8xl font-serif text-primary text-balance leading-tight max-w-5xl italic"
           >
             <span className="text-accent">Imortalize</span><br />sua Família em uma<br />Obra Atemporal.
           </motion.h1>
@@ -1358,7 +1388,16 @@ export default function Home() {
                 </div>
 
                 <div className="space-y-10">
-                  {CATEGORIES.map((category) => (
+                  {/* Mais feitos: os estilos que mais saem (casal em 1º), de várias categorias */}
+                  <CategorySection
+                    key="mais-feitos"
+                    category={MAIS_FEITOS as any}
+                    onOpenStyle={(id) => {
+                      const real = CATEGORIES.find(c => c.molds.some(m => m.id === id));
+                      if (real) handleOpenStyle(id, real);
+                    }}
+                  />
+                  {CATEGORIES.filter(c => !(c as any).hidden).map((category) => (
                     <CategorySection
                       key={category.title}
                       category={category}
@@ -1488,7 +1527,7 @@ export default function Home() {
             </AnimatePresence>
 
             {/* ── Split-screen (ocupa a tela inteira) ── */}
-            <div className="relative h-screen md:flex md:flex-row md:h-screen">
+            <div className="relative h-[100dvh] md:flex md:flex-row md:h-screen">
 
               {/* ── IMAGEM: full-screen no mobile, coluna esquerda no desktop ── */}
               <div className="absolute inset-0 md:relative md:inset-auto md:flex-shrink-0 md:w-[58%] md:h-full overflow-hidden" style={{ background: '#111' }}>
@@ -1518,7 +1557,7 @@ export default function Home() {
 
               {/* ── CONTEÚDO: direto sobre a imagem no mobile, coluna direita no desktop ── */}
               <div
-                className="absolute inset-0 flex flex-col justify-between pt-4 px-6 pb-6 overflow-y-auto md:relative md:inset-auto md:overflow-visible md:flex-1 md:flex md:flex-col md:justify-center md:items-center md:px-14 md:py-16 md:bg-[#faf8f4]"
+                className="absolute inset-0 flex flex-col justify-between pt-4 px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto md:relative md:inset-auto md:overflow-visible md:flex-1 md:flex md:flex-col md:justify-center md:items-center md:px-14 md:py-16 md:bg-[#faf8f4]"
                 data-testid="modal-style-content"
               >
                 {/* Toggle no topo — mobile only */}
@@ -1627,13 +1666,14 @@ export default function Home() {
                         <FaceUploadSlot
                           key={slot.role}
                           slot={slot}
-                          onUpload={(file) => handleFaceUpload(index, file)}
+                          onUpload={(files) => handleFaceUpload(index, files)}
                           onRemove={() => handleFaceRemove(index)}
                         />
                       ))}
                     </motion.div>
                   )}
                 </AnimatePresence>
+                {uploadNote && <p className="text-xs text-center mb-3" style={{ color: '#8a6a2a' }}>{uploadNote}</p>}
 
                 {/* Botão gerar */}
                 <button
@@ -1673,7 +1713,7 @@ export default function Home() {
             className="fixed inset-0 z-[65] overflow-y-auto"
             style={{ background: '#faf8f4' }}
           >
-            <div className="max-w-lg mx-auto px-6 py-16 text-center">
+            <div className="max-w-lg mx-auto px-6 py-16 text-center min-h-[100dvh] flex flex-col justify-center">
               {/* Depoimento — troca a cada 5s */}
               <div
                 className="rounded-2xl bg-white p-5 flex gap-4 text-left items-stretch shadow-sm"
@@ -1757,7 +1797,7 @@ export default function Home() {
             className="fixed inset-0 z-[62] overflow-y-auto"
             style={{ background: '#faf8f4' }}
           >
-            <main className="max-w-lg mx-auto px-6 py-12 text-center">
+            <main className="max-w-lg mx-auto px-6 py-12 text-center min-h-[100dvh] flex flex-col justify-center">
               <h1 className="font-serif italic text-2xl md:text-3xl" style={{ color: '#2d2620' }}>
                 ✓ Seu Retrato Está Pronto!
               </h1>
@@ -1970,7 +2010,7 @@ export default function Home() {
                             <circle cx="14.4" cy="14.2" r="1.1" fill={c.iconBg} />
                           </svg>
                         </span>
-                        {promo ? `Cupom ${COUPONS[promo].label} aplicado!` : bf ? 'Cupom Black Friday aplicado!' : 'Seu código promocional foi aplicado!'}
+                        {promo ? `Cupom ${COUPONS[promo].label} aplicado!` : bf ? 'Cupom Black Friday aplicado!' : 'Cupom de boas-vindas aplicado!'}
                       </p>
 
                       {/* Divisor com os recortes de ticket nas laterais */}
@@ -1984,7 +2024,7 @@ export default function Home() {
                       <div className="flex items-stretch gap-3">
                         <div className="flex-1 min-w-0 flex items-center gap-2 rounded-lg px-3.5 py-2.5 text-sm" style={{ background: c.codeBg, color: c.codeInk }}>
                           <span>✓</span>
-                          <span className="truncate">{promo ? promo : bf ? 'BLACKFRIDAY' : 'retravium_1340'}</span>
+                          <span className="truncate">{promo ? promo : bf ? 'BLACKFRIDAY' : 'BEMVINDO'}</span>
                         </div>
                         {timeLeft > 0 ? (
                           <div className="rounded-lg px-4 py-1.5 text-center min-w-[96px]" style={{ background: urgent ? '#b42318' : c.timerBg, color: urgent ? '#ffffff' : c.timerInk }}>
@@ -2373,7 +2413,7 @@ export default function Home() {
                         <div>
                           <div className="flex items-center gap-2 mb-1.5">
                             <label className="block text-sm sm:text-base font-medium text-gray-700">WhatsApp</label>
-                            <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: '#eef7f0', color: '#3a7d52' }}>📲 Você receberá as fotos aqui</span>
+                            <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ background: '#eef7f0', color: '#3a7d52' }}>📲 Você receberá o retrato aqui</span>
                           </div>
                           <input
                             value={form.phone}
