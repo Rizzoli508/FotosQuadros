@@ -1,7 +1,7 @@
 /**
  * generate-openai.ts
  * Geração direta via OpenAI gpt-image-2.6-flare (sem passar pelo fal.ai)
- * Low quality — ~$0.011-0.015/imagem, aceita múltiplas fotos de referência
+ * Qualidade medium — ~US$ 0,05 por retrato (medido em 30/11/2026), aceita múltiplas fotos de referência
  */
 
 import OpenAI, { toFile } from 'openai';
@@ -23,7 +23,7 @@ export async function generatePortraitOpenAI(
   const prompt = finishMap[finish] || finishMap['pb'];
   if (!prompt) throw new Error(`Prompt não encontrado: ${moldId}/${styleKey}/${finish}`);
 
-  console.log(`[openai] Iniciando geração — moldId=${moldId} quality=low`);
+  console.log(`[openai] Iniciando geração — moldId=${moldId} quality=medium`);
 
   // Converte base64 → File para upload multipart
   const imageFiles = await Promise.all(
@@ -40,7 +40,7 @@ export async function generatePortraitOpenAI(
     model: 'gpt-image-2.6-flare',
     image: imageFiles as any,
     prompt,
-    quality: 'low',
+    quality: 'medium',
   });
 
   console.log(`[openai] Geração concluída (gpt-image-2.6-flare) — moldId=${moldId}`);
@@ -70,7 +70,7 @@ export async function generatePortraitCustom(
     model: 'gpt-image-2.6-flare',
     image: imageFiles as any,
     prompt,
-    quality: 'low',
+    quality: 'medium',
   });
 
   console.log(`[openai] Custom generation concluída`);
