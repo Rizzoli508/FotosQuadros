@@ -4,6 +4,7 @@ import { useLocation } from 'wouter';
 import { Camera, Check, ChevronDown, Star, X, Plus, User, ChevronRight, Download, MessageCircle, RotateCcw, Truck, Package, Lock, ShieldCheck, CheckCircle, Clock } from 'lucide-react';
 import { useCreateOrder } from '@/hooks/use-orders';
 import { cn } from '@/lib/utils';
+import { track, visitId } from '@/lib/track';
 import { useDropzone } from 'react-dropzone';
 import reviewMaeFilhaImg from '@assets/review_maefilha.jpg';
 import visaLogo from '@assets/visa.svg';
@@ -721,12 +722,26 @@ export default function Home() {
   const [packPortraitIds, setPackPortraitIds] = useState<(string | null)[]>([]);
   const [packWhatsappStatus, setPackWhatsappStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
 
+  // ── Funil: cada etapa é registrada uma vez por visita (ver /painel) ──
+  useEffect(() => { track('visita'); }, []);
+  useEffect(() => { if (openStyleId) track('estilo'); }, [openStyleId]);
+  useEffect(() => {
+    if (!openStyleId || !faceSlots.length) return;
+    if (faceSlots.some(s => s.file)) track('foto');
+    if (faceSlots.every(s => s.file)) track('fotos_ok');
+  }, [faceSlots, openStyleId]);
+  useEffect(() => { if (isGenerating && !isRealGeneration) track('criar'); }, [isGenerating, isRealGeneration]);
+  useEffect(() => { if (previewReady) track('previa'); }, [previewReady]);
+  useEffect(() => { if (checkoutOpen && checkoutFormPage >= 2) track('dados'); }, [checkoutOpen, checkoutFormPage]);
+  useEffect(() => { if (pixCopied) track('pix_copiado'); }, [pixCopied]);
+
 
   const openCheckout = (packId: PackId = 3) => {
     const pack = livePacks.find(p => p.id === packId)!;
     setSelectedPackId(packId);
     setCheckoutOpen(true);
     setCheckoutStep('form');
+    track('checkout', { pack: packId });
     (window as any).fbq?.('track', 'InitiateCheckout', { value: pack.price, currency: 'BRL', content_name: pack.description });
     setPayMethod('PIX');
     setCheckoutError('');
@@ -824,7 +839,7 @@ export default function Home() {
         const res = await fetch('/api/payments/pix', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, generation }),
+          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, generation, sid: visitId() }),
         });
         const data = await res.json();
         if (!res.ok) { setCheckoutError(data.message || 'Erro ao gerar Pix.'); return; }
@@ -855,7 +870,7 @@ export default function Home() {
         const res = await fetch('/api/payments/card', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, card: cardForm, generation }),
+          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, card: cardForm, generation, sid: visitId() }),
         });
         const data = await res.json();
         if (!res.ok) { setCheckoutError(data.message || 'Cartão recusado. Verifique os dados.'); return; }

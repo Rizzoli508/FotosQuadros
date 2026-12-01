@@ -60,6 +60,7 @@ import {
 } from "./portraits";
 import { generatePortraitOpenAI, generatePortraitCustom } from "./generate-openai";
 import { appendOrderToSheet, ensureSheetHeaders } from "./sheets";
+import { setupFunnel } from "./funnel";
 import { sendText, sendImage, sendCopyCodeButton, getWhatsappStatus, getOwnPhone, normalizePhone } from "./whatsapp";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { PROMPTS } from "./generate";
@@ -115,6 +116,8 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  const funnel = setupFunnel(app, supabase);
+
   app.post(api.orders.create.path, async (req, res) => {
     try {
       const input = api.orders.create.input.parse(req.body);
@@ -259,6 +262,7 @@ export async function registerRoutes(
     if (!(await claim(`paid-${orderId}`))) return;
     const contact = await loadOrderContact(orderId);
     deleteReminderFromSupabase(orderId); // cliente pagou: sem lembrete de Pix
+    funnel.sidForOrder(orderId).then((sid) => { if (sid) funnel.record({ sid, step: 'pagou' }); });
 
     const delivery = await getDelivery(orderId);
     const phone = contact?.phone || delivery?.phone;
@@ -897,6 +901,7 @@ export async function registerRoutes(
       const pix = await appmaxCreatePix(order.id, customer.id, cpf);
       await saveOrderContact({ orderId: order.id, phone: phone || '', name, description, amount: Number(amount), createdAt: Date.now() });
       const orderToken = await saveGeneration(order.id, req.body.generation, creditsFor(amount, description));
+      if (typeof req.body.sid === 'string') { funnel.record({ sid: req.body.sid, step: 'pix_gerado' }); funnel.linkOrder(order.id, req.body.sid); }
 
       // Salva lembrete no Supabase — sobrevive a restarts do servidor
       if (pix.pixCopyPaste && phone) {
@@ -907,6 +912,7 @@ export async function registerRoutes(
       return res.json({ qrCode: pix.qrCode, pixCopyPaste: pix.pixCopyPaste, expiresAt: pix.expiresAt, orderId: order.id, orderToken: orderToken || undefined, serverGeneration: !!orderToken });
     } catch (err: any) {
       console.error('AppMax Pix error:', err.message);
+      if (typeof req.body?.sid === 'string') funnel.record({ sid: req.body.sid, step: 'pagamento_erro' });
       res.status(500).json({ message: err.message || 'Erro ao gerar Pix.' });
     }
   });
@@ -1166,10 +1172,12 @@ export async function registerRoutes(
       await appmaxCreateCreditCard(order.id, customer.id, cpf, card);
       await saveOrderContact({ orderId: order.id, phone: phone || '', name, description, amount: Number(amount), createdAt: Date.now() });
       const orderToken = await saveGeneration(order.id, req.body.generation, creditsFor(amount, description));
+      if (typeof req.body.sid === 'string') { funnel.record({ sid: req.body.sid, step: 'pix_gerado' }); await funnel.linkOrder(order.id, req.body.sid); }
       handlePaid(order.id).catch((e) => console.error(`[Cartão] Erro ao confirmar pedido ${order.id}:`, e.message));
       return res.json({ status: 'APPROVED', orderId: order.id, orderToken: orderToken || undefined, serverGeneration: !!orderToken });
     } catch (err: any) {
       console.error('AppMax Card error:', err.message);
+      if (typeof req.body?.sid === 'string') funnel.record({ sid: req.body.sid, step: 'pagamento_erro' });
       res.status(400).json({ message: err.message || 'Cartão recusado. Verifique os dados.' });
     }
   });

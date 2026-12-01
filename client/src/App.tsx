@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import Admin from "@/pages/Admin";
+import Painel from "@/pages/Painel";
 
 function Router() {
   return (
@@ -34,6 +35,7 @@ function Router() {
       <Route path="/pet-amor-peludo"   component={Home} />
       <Route path="/pet-familia"       component={Home} />
       <Route path="/admin" component={Admin} />
+      <Route path="/painel" component={Painel} />
       <Route component={NotFound} />
     </Switch>
   );
