@@ -107,6 +107,19 @@ export async function sendCopyCodeButton(
   await zapiPost('/send-button-otp', { phone: normalizePhone(phone), message, code, buttonText }, 15_000, 1);
 }
 
+/** Número do próprio WhatsApp conectado na Z-API (o mesmo que envia os retratos). Cacheado. */
+let ownPhoneCache: string | null = null;
+export async function getOwnPhone(): Promise<string | null> {
+  if (ownPhoneCache) return ownPhoneCache;
+  try {
+    const { base, headers } = zapiConfig();
+    const res = await fetch(`${base}/device`, { headers, signal: AbortSignal.timeout(10_000) });
+    const json: any = await res.json().catch(() => ({}));
+    if (json?.phone) ownPhoneCache = String(json.phone).replace(/\D/g, '');
+  } catch {}
+  return ownPhoneCache;
+}
+
 /** Consulta (sem enviar nada) se o WhatsApp da instância está conectado. */
 export async function getWhatsappStatus(): Promise<{ connected: boolean; detail?: string }> {
   try {

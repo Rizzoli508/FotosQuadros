@@ -60,7 +60,7 @@ import {
 } from "./portraits";
 import { generatePortraitOpenAI, generatePortraitCustom } from "./generate-openai";
 import { appendOrderToSheet, ensureSheetHeaders } from "./sheets";
-import { sendText, sendImage, sendCopyCodeButton, getWhatsappStatus, normalizePhone } from "./whatsapp";
+import { sendText, sendImage, sendCopyCodeButton, getWhatsappStatus, getOwnPhone, normalizePhone } from "./whatsapp";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { PROMPTS } from "./generate";
 
@@ -460,9 +460,9 @@ export async function registerRoutes(
     genMetaCache.delete(orderId);
   }
 
-  // Aviso ao dono (opcional): defina ALERT_PHONE com o seu WhatsApp para receber os problemas.
+  // Aviso ao dono: vai para ALERT_PHONE ou, se não estiver definido, para o próprio WhatsApp da loja (o que envia os retratos).
   async function alertOwner(message: string) {
-    const to = process.env.ALERT_PHONE;
+    const to = process.env.ALERT_PHONE || (await getOwnPhone());
     console.error(`[ALERTA] ${message}`);
     if (!to) return;
     await sendText(to, `⚠️ retravium: ${message}`).catch(() => {});
@@ -574,6 +574,13 @@ export async function registerRoutes(
               meta.status = 'abandoned';
               await saveGenMeta(meta);
               await alertOwner(`Pedido ${orderId} (${contact?.name || 'sem nome'}, ${contact?.phone || 'sem telefone'}) pago, mas o retrato falhou ${meta.attempts}x: ${meta.lastError || 'erro desconhecido'}. Gere e envie manualmente.`);
+              if (contact?.phone) {
+                const first = (contact.name || '').trim().split(' ')[0];
+                await sendText(
+                  contact.phone,
+                  `Oi${first ? `, ${first}` : ''}! Tivemos um imprevisto ao finalizar o seu retrato 😔\n\nNossa equipe já foi avisada e está resolvendo o mais rápido possível. Assim que ficar pronto, enviamos aqui mesmo. Desculpe pela espera! 🤍`,
+                ).catch(() => {});
+              }
               continue;
             }
             if (idle < Math.min(meta.attempts, 5) * 2 * 60_000) continue; // espera crescente: 2, 4, 6, 8, 10 min
