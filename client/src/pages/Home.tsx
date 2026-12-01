@@ -152,8 +152,8 @@ const CATEGORIES = [
 // Cupons que chegam por link do WhatsApp (#criar?promo=… ou #retomar?…&promo=…).
 // Os preços valem também no servidor (VALID_PRICES / creditsFor em server/routes.ts).
 const COUPONS: Record<string, { label: string; prices: Record<number, number> }> = {
-  RETRA30: { label: '30% OFF', prices: { 1: 13, 3: 20, 6: 48 } }, // fotos futuras (pós-venda)
-  VOLTA20: { label: '20% OFF', prices: { 1: 15, 3: 23, 6: 55 } }, // retomada do Pix expirado
+  RETRA30: { label: '30% OFF', prices: { 1: 13, 3: 20, 6: 34 } }, // fotos futuras (pós-venda)
+  VOLTA20: { label: '20% OFF', prices: { 1: 15, 3: 23, 6: 39 } }, // retomada do Pix expirado
 };
 function getPromoFromHash(): string | null {
   const q = new URLSearchParams((window.location.hash.split('?')[1] || ''));
@@ -465,7 +465,7 @@ type PackId = 1 | 3 | 6;
 const PACKS: { id: PackId; credits: number; name: string; description: string; price: number; anchor: number; perUnit: string; badge?: string }[] = [
   { id: 1, credits: 1, name: '1 Retrato', description: 'Retrato Digital HD retravium', price: 19, anchor: 49, perUnit: 'R$ 19 por retrato' },
   { id: 3, credits: 3, name: '3 Retratos', description: 'Pack Família — 3 Retratos HD retravium', price: 29, anchor: 87, perUnit: 'R$ 9,67 por retrato', badge: 'Mais Popular' },
-  { id: 6, credits: 6, name: '6 Retratos', description: 'Pack Memórias — 6 Retratos HD retravium', price: 69, anchor: 174, perUnit: 'R$ 11,50 por retrato', badge: 'Melhor Valor' },
+  { id: 6, credits: 6, name: '6 Retratos', description: 'Pack Memórias — 6 Retratos HD retravium', price: 49, anchor: 174, perUnit: 'R$ 8,17 por retrato', badge: 'Melhor Valor' },
 ];
 
 // Página final — carrossel de exemplos e depoimentos (mesmo formato do RevivaFotos).

@@ -78,8 +78,8 @@ type OrderContact = {
   confirmedAt?: number; // preenchido quando o pagamento já foi tratado (evita mensagem em dobro)
 };
 
-// Preços atuais: 19 / 29 / 69 · RETRA30: 13 / 20 / 48 · VOLTA20: 15 / 23 / 55 (os antigos continuam aceitos por links já enviados)
-const VALID_PRICES = new Set([19, 29, 69, 13, 20, 48, 15, 23, 55, 1, 39, 49, 79, 89, 99, 119, 139, 159, 199, 219, 329, 349, 599, 9, 14, 27, 31, 63]);
+// Preços atuais: 19 / 29 / 49 · RETRA30: 13 / 20 / 34 · VOLTA20: 15 / 23 / 39 (os antigos continuam aceitos por links já enviados)
+const VALID_PRICES = new Set([19, 29, 49, 13, 20, 34, 15, 23, 39, 1, 69, 48, 55, 39, 49, 79, 89, 99, 119, 139, 159, 199, 219, 329, 349, 599, 9, 14, 27, 31, 63]);
 
 function validatePrice(amount: number): boolean {
   return VALID_PRICES.has(Number(amount));
@@ -95,8 +95,8 @@ function priceAllowedHere(amount: number, hostname: string): boolean {
 // Quantos retratos o pedido dá direito. O valor decide; no teste de R$ 1 vale o que a descrição diz.
 function creditsFor(amount: number, description: string): number {
   const a = Number(amount);
-  if (a === 69 || a === 48 || a === 55 || a === 79 || a === 63) return 6; // cheio, RETRA30, VOLTA20 (+ preços antigos)
-  if (a === 29 || a === 20 || a === 23 || a === 39 || a === 27 || a === 31) return 3;
+  if (a === 49 || a === 34 || a === 39 || a === 69 || a === 48 || a === 55 || a === 79 || a === 63) return 6; // cheio, RETRA30, VOLTA20 (+ preços antigos)
+  if (a === 29 || a === 20 || a === 23 || a === 27 || a === 31) return 3;
   if (a === 1) {
     const m = /(\d)\s*retratos/i.exec(description || '');
     return m ? Math.min(6, Math.max(1, parseInt(m[1], 10))) : 1;
