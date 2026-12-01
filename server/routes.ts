@@ -962,7 +962,10 @@ export async function registerRoutes(
     const meta = orderId && orderId < EXTRA_BASE ? await loadGenMeta(orderId) : null;
     const a = Buffer.from(token || '');
     const b = Buffer.from(meta?.token || '');
-    if (!meta || a.length === 0 || a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    if (!meta || a.length === 0 || a.length !== b.length || !timingSafeEqual(a, b)) {
+      console.warn(`[authOrder] negado — orderId=${orderId} meta=${meta ? 'sim' : 'não'} tokenRecebido=${a.length}c tokenEsperado=${b.length}c início=${a.subarray(0, 3).toString() === b.subarray(0, 3).toString() ? 'igual' : 'diferente'}`);
+      return null;
+    }
     return meta;
   }
 

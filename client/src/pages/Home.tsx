@@ -653,7 +653,7 @@ export default function Home() {
 
   // Enquanto algum retrato do pacote estiver sendo criado, atualiza a cada 4 s
   useEffect(() => {
-    if (!packResume || !(packScreenOpen || orderPageOpen)) return;
+    if (!packResume || !packResume.token || packResumeError || !(packScreenOpen || orderPageOpen)) return;
     if (packStatuses.length > 0 && !packStatuses.some(st => st === 'pending' || st === 'ready')) return;
     const t = setInterval(() => fetchPack(packResume), 4000);
     return () => clearInterval(t);
@@ -3134,7 +3134,7 @@ export default function Home() {
                   {slotView ? (img ? `Retrato ${orderSlot! + 1} de ${packTotal} pronto! 🎉` : `Retrato ${orderSlot! + 1} de ${packTotal} a caminho! ✨`) : <>Pedido confirmado{firstName ? `, ${firstName}` : ''}! 🎉</>}
                 </p>
                 <p className="mt-2 text-sm" style={{ color: '#7a6a5a' }}>
-                  {img ? 'Seu retrato está pronto.' : slotView ? 'Estamos criando o seu retrato. Pode fechar esta página: ele chega no seu WhatsApp.' : 'Estamos liberando o seu retrato em alta qualidade. Pode fechar esta página: ele chega no seu WhatsApp.'}
+                  {img ? 'Seu retrato está pronto.' : packResumeError ? 'Não conseguimos atualizar esta tela agora, mas o seu retrato chega no seu WhatsApp normalmente.' : slotView ? 'Estamos criando o seu retrato. Pode fechar esta página: ele chega no seu WhatsApp.' : 'Estamos liberando o seu retrato em alta qualidade. Pode fechar esta página: ele chega no seu WhatsApp.'}
                 </p>
 
                 {/* Imagem: borrada enquanto o retrato não fica pronto */}
