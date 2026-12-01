@@ -8,3 +8,6 @@ betrank/
 .claude/
 *.md
 n8n-workflow-whatsapp.json
+testes-modelos/
+_*.mjs
+scratchpad-*
