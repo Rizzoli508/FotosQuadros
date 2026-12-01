@@ -9,3 +9,5 @@ vite.config.ts.*
 server/uploads/
 geradas/
 *.log
+# workflow do n8n tem token do Z-API — não versionar
+n8n-workflow-whatsapp.json

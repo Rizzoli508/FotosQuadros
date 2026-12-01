@@ -480,9 +480,13 @@ const BLACK_FRIDAY = false;
 // ⚠️ TESTE DE PAGAMENTO: o checkout cobra R$ 1,00 em qualquer pacote (a página continua mostrando
 // os preços normais) — mas SÓ no localhost e no endereço de teste do Railway (*.up.railway.app).
 // No domínio real (retravium.com) o valor é sempre o do pacote, sem precisar lembrar de desligar.
-const TEST_PAYMENT_1_REAL =
+let TEST_PAYMENT_1_REAL =
   import.meta.env.DEV ||
   (typeof window !== 'undefined' && /(^localhost$|^127\.0\.0\.1$|\.up\.railway\.app$)/.test(window.location.hostname));
+// Teste em produção: o servidor avisa se a variável TEST_PRICES=1 está ligada no Railway.
+if (typeof window !== 'undefined') {
+  fetch('/api/test-mode').then(r => r.json()).then(d => { if (d?.testPrices) TEST_PAYMENT_1_REAL = true; }).catch(() => {});
+}
 const FINAL_REVIEWS: { name: string; city: string; text: string; photo: string | null }[] = [
   { name: 'Maya J.', city: 'São Paulo, SP', text: 'É absolutamente incrível! Eu nunca esperei que ficasse tão bonito. Parece um retrato de estúdio de verdade!', photo: rev1 },
   { name: 'Sofia B.', city: 'Rio de Janeiro, RJ', text: 'Fiz um retrato com a foto da minha avó que já faleceu. Ver nós duas juntas assim me emocionou demais.', photo: rev2 },

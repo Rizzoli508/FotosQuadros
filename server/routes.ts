@@ -87,6 +87,7 @@ function validatePrice(amount: number): boolean {
 // R$ 1 só vale nos endereços de teste (localhost e *.up.railway.app) — no domínio real seria uma brecha.
 function priceAllowedHere(amount: number, hostname: string): boolean {
   if (Number(amount) !== 1) return true;
+  if (process.env.TEST_PRICES === '1') return true; // ⚠️ teste em produção: liga/desliga pela variável no Railway
   return /^(localhost|127\.0\.0\.1)$/.test(hostname) || hostname.endsWith('.up.railway.app');
 }
 
@@ -683,6 +684,9 @@ export async function registerRoutes(
   });
 
   // ── Polling do status do job de geração ──────────────────────────────────
+  // Modo teste (R$ 1 em qualquer endereço) — controlado pela variável TEST_PRICES no Railway
+  app.get('/api/test-mode', (_req, res) => res.json({ testPrices: process.env.TEST_PRICES === '1' }));
+
   app.get('/api/generate/status/:jobId', (req, res) => {
     const job = generateJobs.get(req.params.jobId);
     if (!job) return res.status(404).json({ message: 'Job não encontrado.' });
