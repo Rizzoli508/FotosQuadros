@@ -41,12 +41,25 @@ export async function generatePortraitOpenAI(
 
   console.log(`[openai] Iniciando geração — moldId=${moldId}/${styleKey}/${fin} quality=${QUALITY} referência=${refPath ? 'sim' : 'não'} fotos=${people.length}`);
 
-  const response = await client.images.edit({ model: MODEL, image: files as any, prompt, quality: QUALITY });
+  let response;
+  try {
+    response = await client.images.edit({ model: MODEL, image: files as any, prompt, quality: QUALITY });
+  } catch (e: any) {
+    // O filtro de segurança da OpenAI às vezes recusa poses de contato (ex.: mãe & bebê nariz com nariz).
+    // Repetir o mesmo pedido falha de novo — então tenta uma versão segura: sem a referência e com pose simples.
+    if (!/safety/i.test(String(e?.message || e))) throw e;
+    console.warn(`[openai] Recusado pelo filtro de segurança — moldId=${moldId}/${styleKey}. Tentando versão segura.`);
+    response = await client.images.edit({ model: MODEL, image: people as any, prompt: safePrompt(fin), quality: QUALITY });
+  }
 
   const imageBase64 = response.data?.[0]?.b64_json;
   if (!imageBase64) throw new Error('OpenAI não retornou imagem na resposta.');
   console.log(`[openai] Geração concluída — moldId=${moldId}`);
   return { imageBase64, mimeType: 'image/png' };
+}
+
+function safePrompt(fin: 'color' | 'pb') {
+  return `Wholesome, elegant family studio portrait of everyone shown in the uploaded photos, together in one picture. Keep each person (and pet, if any) clearly recognizable: same face, skin tone, hair and real age. Everyone is fully and modestly dressed in plain, solid-color clothing in neutral tones (cream, beige, white or gray). They stand or sit close together, side by side, facing the camera with warm, gentle smiles. Adults may hold a baby or small child securely in their arms. Clean light gray seamless studio background, soft frontal light, ${fin === 'pb' ? 'elegant black and white grading' : 'elegant natural full-color grading'}. Ultra-realistic photograph, sharp focus on the eyes, vertical 4:5 framing.`;
 }
 
 /** Geração com prompt livre — sem lookup de PROMPTS, sem moldId */

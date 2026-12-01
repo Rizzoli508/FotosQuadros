@@ -506,7 +506,8 @@ export async function registerRoutes(
         meta.lastError = String(e?.message || e).slice(0, 200);
         await saveGenMeta(meta);
         console.error(`[Geração] Falha — orderId=${orderId} tentativa ${meta.attempts}: ${meta.lastError}`);
-        if (!meta.notifiedDelay && contact?.phone) {
+        // Só no 1º retrato do pedido: nos extras do pack o cliente já recebeu a confirmação e está vendo a tela
+        if (!meta.notifiedDelay && contact?.phone && orderId < EXTRA_BASE) {
           meta.notifiedDelay = true;
           await saveGenMeta(meta);
           await sendText(

@@ -239,16 +239,15 @@ function getUrlMoldId(): string | null {
 function FaceUploadSlot({ slot, onUpload, onRemove }: { slot: FaceSlot; onUpload: (files: File[]) => void; onRemove: () => void }) {
   const onDrop = useCallback((acceptedFiles: File[]) => {
     if (acceptedFiles.length > 0) {
-      onUpload(acceptedFiles);
+      onUpload([acceptedFiles[0]]);
     }
   }, [onUpload]);
 
-  // Aceita várias fotos de uma vez (sem limite aqui): quem decide quantas cabem no estilo é handleFaceUpload.
-  // Com maxFiles: 1 o navegador recusava TODAS quando a pessoa escolhia duas fotos juntas.
+  // Uma foto por espaço: o seletor do celular só deixa escolher uma, e ela entra direto.
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
-    accept: { 'image/*': ['.jpeg', '.jpg', '.png', '.webp'] },
-    multiple: true,
+    accept: { 'image/*': [] },
+    multiple: false,
   });
 
   return (
@@ -918,7 +917,9 @@ export default function Home() {
   // 4 etapas de 5s (20s no total), barra em saltos irregulares que nunca volta atrás,
   // review sincronizado com a etapa (não solta mais depois da última).
   useEffect(() => {
-    if (!isGenerating) { setGenProgress(0); setReviewIndex(0); return; }
+    // Não zera ao terminar: a tela de carregamento ainda está sumindo (fade) e a barra voltaria a 0 na frente da pessoa.
+    if (!isGenerating) return;
+    setGenProgress(0); setReviewIndex(0);
     const STAGE_MS = 5000;
     const TOTAL_MS = STAGE_MS * loadingPhrases.length; // 20s
     const start = performance.now();
@@ -1425,7 +1426,7 @@ export default function Home() {
             transition={{ duration: 0.8, delay: 0.2 }}
             className="mt-2 font-sans text-foreground/70 text-sm md:text-base font-light"
           >
-            Prévia gratuita, receba no WhatsApp instantaneamente.
+            Retratos ultrarrealistas. Receba no WhatsApp instantaneamente.
           </motion.p>
         </section>
 
@@ -1661,7 +1662,7 @@ export default function Home() {
                   em uma Obra Atemporal.
                 </h1>
                 <p className="text-xs mb-4 [@media(max-height:700px)]:mb-2 font-light text-center" style={{ color: 'rgba(45,38,32,0.5)' }}>
-                  Prévia gratuita
+                  Retrato ultrarrealista · receba no WhatsApp na hora
                 </p>
 
                 {/* Upload / Loading inline */}
@@ -1868,7 +1869,7 @@ export default function Home() {
       <AnimatePresence>
         {previewReady && !generatedImage && !showResultScreen && !isGenerating && activePackSlot === null && (
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={{ opacity: 1 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.4 }}
@@ -2714,7 +2715,7 @@ export default function Home() {
                         <p className="font-serif text-2xl mb-2" style={{ color: '#2d2620' }}>Pagamento Aprovado! 🎉</p>
                         <p className="text-sm leading-relaxed" style={{ color: '#7a6a5a' }}>
                           {serverOrder && !generatedImage
-                            ? 'Estamos criando o seu retrato agora. Ele chega no seu WhatsApp em instantes — você já pode fechar esta página, a entrega é automática.'
+                            ? 'Estamos liberando o seu retrato. Ele chega no seu WhatsApp em instantes — você já pode fechar esta página, a entrega é automática.'
                             : packCredits > 0
                               ? `Seu 1º retrato está pronto. Você ainda tem ${packCredits} retrato${packCredits > 1 ? 's' : ''} no seu pack!`
                               : 'Seu retrato está pronto! Estamos enviando para seu WhatsApp.'}
@@ -2746,7 +2747,7 @@ export default function Home() {
                       )}
 
                       {serverOrder && !generatedImage && (
-                        <p className="text-xs animate-pulse" style={{ color: '#8a6a2a' }}>⏳ Criando seu retrato…</p>
+                        <p className="text-xs animate-pulse" style={{ color: '#8a6a2a' }}>⏳ Liberando seu retrato…</p>
                       )}
 
                       {generatedImage && (
@@ -3133,7 +3134,7 @@ export default function Home() {
                   {slotView ? (img ? `Retrato ${orderSlot! + 1} de ${packTotal} pronto! 🎉` : `Retrato ${orderSlot! + 1} de ${packTotal} a caminho! ✨`) : <>Pedido confirmado{firstName ? `, ${firstName}` : ''}! 🎉</>}
                 </p>
                 <p className="mt-2 text-sm" style={{ color: '#7a6a5a' }}>
-                  {img ? 'Seu retrato está pronto.' : 'Estamos criando o seu retrato. Pode fechar esta página: ele chega no seu WhatsApp.'}
+                  {img ? 'Seu retrato está pronto.' : slotView ? 'Estamos criando o seu retrato. Pode fechar esta página: ele chega no seu WhatsApp.' : 'Estamos liberando o seu retrato em alta qualidade. Pode fechar esta página: ele chega no seu WhatsApp.'}
                 </p>
 
                 {/* Imagem: borrada enquanto o retrato não fica pronto */}
@@ -3154,7 +3155,7 @@ export default function Home() {
                         <PortraitPlaceholder label="" />
                         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3" style={{ background: 'rgba(250,248,244,0.35)' }}>
                           <div className="w-9 h-9 rounded-full border-4 border-t-transparent animate-spin" style={{ borderColor: '#C9A96E', borderTopColor: 'transparent' }} />
-                          <span className="text-xs font-semibold tracking-wide" style={{ color: '#6b5530' }}>Criando seu retrato…</span>
+                          <span className="text-xs font-semibold tracking-wide" style={{ color: '#6b5530' }}>{slotView ? 'Criando seu retrato…' : 'Liberando seu retrato…'}</span>
                         </div>
                       </>
                     )}
