@@ -137,7 +137,7 @@ export default function Painel() {
 function Table({ title, steps, groups }: { title: string; steps: Step[]; groups: Group[] }) {
   if (!groups.length) return null;
   // Colunas resumidas: entrou, prévia, checkout, pagou
-  const cols = ['visita', 'estilo', 'foto', 'previa', 'checkout', 'pagou'].map(id => steps.findIndex(s => s.id === id)).filter(i => i >= 0);
+  const cols = ['visita', 'foto', 'previa', 'oferta', 'pacotes', 'checkout', 'pagou'].map(id => steps.findIndex(s => s.id === id)).filter(i => i >= 0);
   return (
     <section className="bg-white rounded-xl shadow-sm p-4">
       <h2 className="font-semibold mb-2">{title}</h2>

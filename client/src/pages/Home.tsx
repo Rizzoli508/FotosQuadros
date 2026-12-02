@@ -345,7 +345,7 @@ function PortraitPlaceholder({ className = '', label = 'Seu retrato' }: { classN
         <div className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: 'rgba(45,38,32,0.25)', backdropFilter: 'blur(4px)' }}>
           <Lock className="w-5 h-5" />
         </div>
-        <span className="font-serif italic text-lg drop-shadow">{label}</span>
+        {label && <span className="font-serif italic text-lg drop-shadow">{label}</span>}
       </div>
     </div>
   );
@@ -732,6 +732,7 @@ export default function Home() {
   }, [faceSlots, openStyleId]);
   useEffect(() => { if (isGenerating && !isRealGeneration) track('criar'); }, [isGenerating, isRealGeneration]);
   useEffect(() => { if (previewReady) track('previa'); }, [previewReady]);
+  useEffect(() => { if (showResultScreen) track('oferta'); }, [showResultScreen]);
   useEffect(() => { if (checkoutOpen && checkoutFormPage >= 2) track('dados'); }, [checkoutOpen, checkoutFormPage]);
   useEffect(() => { if (pixCopied) track('pix_copiado'); }, [pixCopied]);
 
@@ -916,6 +917,18 @@ export default function Home() {
     amount: TEST_PAYMENT_1_REAL ? 1 : selectedPack.price,
   } : null;
   const resultScreenOpen = !!(generatedImage || showResultScreen) && !isGenerating && activePackSlot === null;
+  // Funil: a pessoa rolou a página de oferta até os pacotes
+  useEffect(() => {
+    if (!resultScreenOpen) return;
+    let obs: IntersectionObserver | null = null;
+    const t = setTimeout(() => {
+      const el = document.getElementById('pacotes');
+      if (!el) return;
+      obs = new IntersectionObserver(([e]) => { if (e.isIntersecting) { track('pacotes'); obs?.disconnect(); } }, { threshold: 0.3 });
+      obs.observe(el);
+    }, 500);
+    return () => { clearTimeout(t); obs?.disconnect(); };
+  }, [resultScreenOpen]);
   useEffect(() => {
     const el = finalCtaRef.current;
     if (!resultScreenOpen || !el) { setShowStickyCta(false); return; }
@@ -2010,7 +2023,7 @@ export default function Home() {
                       onContextMenu={e => e.preventDefault()}
                     />
                   ) : (
-                    <PortraitPlaceholder label="Liberado após o pagamento" />
+                    <PortraitPlaceholder label="" />
                   )}
                   {/* Marca d'água tiled — só na prévia real (pós-pagamento seria removida) */}
                   {generatedImage && <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
