@@ -6,11 +6,29 @@
 
 import fs from 'fs';
 import OpenAI, { toFile } from 'openai';
-import { PROMPTS, buildPrompt, referenceFor } from './generate';
+import { PROMPTS, buildPrompt, referenceFor, expectedSubjects, type RealSubjects } from './generate';
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 const MODEL = 'gpt-image-2.6-flare';
 const QUALITY = 'medium' as const;
+const COUNT_MODEL = 'gpt-5.4-mini';
+
+/** Conta quantas pessoas e animais aparecem nas fotos enviadas (uma foto pode ter várias pessoas juntas).
+ *  Só é chamado quando chegam menos fotos que espaços. Se falhar, devolve null e a geração segue o estilo normal. */
+async function countSubjects(images: string[]): Promise<RealSubjects | null> {
+  try {
+    const content: any[] = [{ type: 'text', text: 'These photos show members of one family (people and maybe pets). Count the DISTINCT people and the DISTINCT animals across all photos — if the same person appears in more than one photo, count them once; ignore people far in the background who are clearly strangers. Answer only JSON: {"people": number, "pets": number}.' }];
+    for (const im of images) content.push({ type: 'image_url', image_url: { url: /^data:/.test(im) ? im : `data:image/jpeg;base64,${im}`, detail: 'low' } });
+    const r = await client.chat.completions.create({ model: COUNT_MODEL, messages: [{ role: 'user', content }], response_format: { type: 'json_object' } }, { timeout: 45_000 });
+    const j = JSON.parse(r.choices[0]?.message?.content || '{}');
+    const people = Math.max(0, Math.round(Number(j.people) || 0));
+    const pets = Math.max(0, Math.round(Number(j.pets) || 0));
+    return people + pets > 0 ? { people, pets } : null;
+  } catch (e: any) {
+    console.warn('[openai] Não consegui contar as pessoas das fotos:', e?.message || e);
+    return null;
+  }
+}
 
 async function toImageFiles(images: string[]) {
   return Promise.all(
@@ -32,8 +50,17 @@ export async function generatePortraitOpenAI(
   const styleKey = subs[subStyle] ? subStyle : Object.keys(subs)[0];
   const fin = finish === 'color' ? 'color' : 'pb';
 
-  const refPath = referenceFor(moldId, styleKey, fin);
-  const prompt = buildPrompt(moldId, styleKey, fin, !!refPath);
+  // Menos fotos que espaços: pode ser uma foto com várias pessoas juntas (segue o estilo normal) ou a família ser menor
+  // que o estilo. Neste caso usa uma cena só com quem existe e sem a referência — senão a IA inventa quem falta.
+  const expected = expectedSubjects(moldId);
+  let real: RealSubjects | null = null;
+  if (expected > 0 && images.length < expected) {
+    const counted = await countSubjects(images);
+    if (counted && counted.people + counted.pets < expected) real = counted;
+    console.log(`[openai] Menos fotos que o estilo (${images.length}/${expected}) — contagem: ${counted ? `${counted.people} pessoa(s), ${counted.pets} pet(s)` : 'falhou'} → ${real ? 'cena só com quem está nas fotos' : 'estilo normal'}`);
+  }
+  const refPath = real ? null : referenceFor(moldId, styleKey, fin);
+  const prompt = buildPrompt(moldId, styleKey, fin, !!refPath, real || undefined);
   const people = await toImageFiles(images);
   const files = refPath
     ? [await toFile(fs.readFileSync(refPath), 'referencia.jpg', { type: 'image/jpeg' }), ...people]

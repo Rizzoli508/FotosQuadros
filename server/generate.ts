@@ -127,7 +127,29 @@ export function referenceFor(moldId: string, subStyle: string, finish: string): 
   return fs.existsSync(p) ? p : null;
 }
 
-export function buildPrompt(moldId: string, subStyle: string, finish: string, withReference: boolean): string {
+/** Quantas pessoas/pets (= espaços de foto no site) cada estilo foi escrito para mostrar. */
+export function expectedSubjects(moldId: string): number {
+  if (moldId === 'pet_1') return 2;
+  if (moldId === 'pet_2') return 3;
+  if (moldId === 'pet_3') return 4;
+  const m = /^(\d)p_/.exec(moldId);
+  return m ? Number(m[1]) : 0;
+}
+
+/** Quem realmente aparece nas fotos (contado por um modelo de visão antes de gerar). */
+export type RealSubjects = { people: number; pets: number };
+
+/** Cena genérica para quando a família tem menos gente que o estilo. Texto do estilo NÃO entra: com ele, a IA
+ *  completava quem faltava mesmo mandando não completar (caso Josef, 01/12/2026: casal virou casal + filha + cachorro). */
+function genericScene(kind: Kind, r: RealSubjects) {
+  const who = `exactly ${r.people} ${r.people === 1 ? 'person' : 'people'}${r.pets ? ` and ${r.pets} ${r.pets === 1 ? 'pet' : 'pets'}` : ''}`;
+  const pose = r.people + r.pets === 1
+    ? 'a medium portrait facing the camera with a warm, natural smile, head very slightly tilted.'
+    : `close together${r.pets ? ', the pet held or resting close to the people' : ''}, heads gently leaning toward each other, looking at the camera with warm, natural smiles.`;
+  return `Warm, elegant ${kind === 'pet' ? 'family and pet' : 'family'} portrait of ${who} from the uploaded photos — nobody else: no extra adult, no child and no animal that is not in the photos. They are ${pose} Wardrobe: plain soft knitwear and simple tops in cream, beige, oatmeal and light gray tones, no prints, no logos. Medium portrait from mid-torso up. `;
+}
+
+export function buildPrompt(moldId: string, subStyle: string, finish: string, withReference: boolean, realSubjects?: RealSubjects): string {
   const scene = SCENES[moldId]?.[subStyle];
   if (!scene) throw new Error(`Estilo não encontrado: ${moldId}/${subStyle}`);
   const fin = finish === 'color' ? 'color' : 'pb';
@@ -136,8 +158,10 @@ export function buildPrompt(moldId: string, subStyle: string, finish: string, wi
     + WHO_RULE
     + WARDROBE_RULE
     + EXPRESSION_RULE
-    + scene.text + ' '
-    + (FACES[`${moldId}/${subStyle}`] ? `FACE DIRECTION (follow exactly): ${FACES[`${moldId}/${subStyle}`]} ` : '')
+    + (realSubjects
+      ? genericScene(scene.kind, realSubjects)
+      : scene.text + ' '
+        + (FACES[`${moldId}/${subStyle}`] ? `FACE DIRECTION (follow exactly): ${FACES[`${moldId}/${subStyle}`]} ` : ''))
     + FINISH[fin];
 }
 
