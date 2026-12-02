@@ -6,6 +6,7 @@
 
 import fs from 'fs';
 import OpenAI, { toFile } from 'openai';
+import { recordCost } from './costs';
 import { PROMPTS, buildPrompt, referenceFor, expectedSubjects, type RealSubjects } from './generate';
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
@@ -19,6 +20,7 @@ async function countSubjects(images: string[]): Promise<RealSubjects | null> {
   try {
     const content: any[] = [{ type: 'text', text: 'These photos show members of one family (people and maybe pets). Count the DISTINCT people and the DISTINCT animals across all photos — if the same person appears in more than one photo, count them once; ignore people far in the background who are clearly strangers. Answer only JSON: {"people": number, "pets": number}.' }];
     for (const im of images) content.push({ type: 'image_url', image_url: { url: /^data:/.test(im) ? im : `data:image/jpeg;base64,${im}`, detail: 'low' } });
+    recordCost('contagem');
     const r = await client.chat.completions.create({ model: COUNT_MODEL, messages: [{ role: 'user', content }], response_format: { type: 'json_object' } }, { timeout: 45_000 });
     const j = JSON.parse(r.choices[0]?.message?.content || '{}');
     const people = Math.max(0, Math.round(Number(j.people) || 0));
@@ -73,12 +75,14 @@ export async function generatePortraitOpenAI(
 
   let response;
   try {
+    recordCost('retrato', moldId);
     response = await client.images.edit({ model: MODEL, image: files as any, prompt, quality: QUALITY });
   } catch (e: any) {
     // O filtro de segurança da OpenAI às vezes recusa poses de contato (ex.: mãe & bebê nariz com nariz).
     // Repetir o mesmo pedido falha de novo — então tenta uma versão segura: sem a referência e com pose simples.
     if (!/safety/i.test(String(e?.message || e))) throw e;
     console.warn(`[openai] Recusado pelo filtro de segurança — moldId=${moldId}/${styleKey}. Tentando versão segura.`);
+    recordCost('retrato', moldId);
     response = await client.images.edit({ model: MODEL, image: people as any, prompt: safePrompt(fin), quality: QUALITY });
   }
 
@@ -99,6 +103,7 @@ export async function generatePortraitCustom(
 ): Promise<{ imageBase64: string; mimeType: string }> {
   const files = await toImageFiles(images);
   console.log(`[openai] Custom generation — ${files.length} imagem(ns), prompt: ${prompt.slice(0, 80)}...`);
+  recordCost('retrato', 'custom');
   const response = await client.images.edit({ model: MODEL, image: files as any, prompt, quality: QUALITY });
   const imageBase64 = response.data?.[0]?.b64_json;
   if (!imageBase64) throw new Error('OpenAI não retornou imagem na resposta.');

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Financeiro from './PainelFinanceiro';
 
 type Step = { id: string; label: string };
 type Group = { name: string; funnel: number[] };
@@ -66,7 +67,7 @@ export default function Painel() {
     <div className="min-h-screen bg-stone-50 text-stone-900">
       <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold">Funil do site</h1>
+          <h1 className="text-xl font-semibold">Painel Retravium</h1>
           <div className="flex flex-wrap gap-1">
             {PERIODS.map(p => (
               <button key={p.d} onClick={() => setDays(p.d)}
@@ -76,6 +77,7 @@ export default function Painel() {
           </div>
         </div>
         {err && <p className="text-sm text-red-600">{err}</p>}
+        <Financeiro k={key} days={days} />
         {data && (
           <>
             <section className="bg-white rounded-xl shadow-sm p-4 space-y-2">

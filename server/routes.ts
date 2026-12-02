@@ -911,6 +911,21 @@ export async function registerRoutes(
   setInterval(runBackgroundJobs, 2 * 60 * 1000);
   setTimeout(runBackgroundJobs, 15_000);
 
+  // Receita do painel: cada pedido pago deixa a trava "paid-{id}" (data = quando o pagamento foi tratado)
+  funnel.setPaidOrdersSource(async (since: number) => {
+    const { data } = await supabase.storage.from('portraits').list('claims', { search: 'paid-', limit: 1000, sortBy: { column: 'created_at', order: 'desc' } });
+    const out: { orderId: number; amount: number; paidAt: number; description: string }[] = [];
+    for (const f of data || []) {
+      const paidAt = Date.parse(f.created_at || '');
+      if (!paidAt || paidAt < since) continue;
+      const orderId = parseInt(f.name.replace('paid-', ''), 10);
+      if (!orderId) continue;
+      const c = await loadOrderContact(orderId);
+      if (c) out.push({ orderId, amount: Number(c.amount) || 0, paidAt, description: c.description || '' });
+    }
+    return out;
+  });
+
   // ── Atendente automático do WhatsApp (liga com SUPPORT_BOT=1) ──
   setupSupport(app, {
     supabase, privateBucket: PRIVATE_BUCKET, findOrdersByPhone, loadGenMeta, loadInputImages, alertOwner,

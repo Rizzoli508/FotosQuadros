@@ -15,6 +15,7 @@ import type { Express } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import OpenAI from 'openai';
 import { generatePortraitOpenAI } from './generate-openai';
+import { recordCost } from './costs';
 import { sendText, sendImage, normalizePhone, getOwnPhone } from './whatsapp';
 
 const MODEL = process.env.SUPPORT_MODEL || 'gpt-5.5';
@@ -276,6 +277,7 @@ Responda SOMENTE JSON: {"categoria": "...", "resposta": "...", "refazer": null |
     if (ctx?.portrait) content.push({ type: 'image_url', image_url: { url: ctx.portrait, detail: 'low' } });
     for (const im of a.newImages) content.push({ type: 'image_url', image_url: { url: im, detail: 'low' } });
 
+    recordCost('atendente');
     const r = await client.chat.completions.create({
       model: MODEL,
       messages: [{ role: 'system', content: system }, { role: 'user', content }],

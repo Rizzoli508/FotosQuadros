@@ -8,6 +8,13 @@
 import type { Express } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import { costsForDay, initCosts } from './costs';
+
+export type PaidOrder = { orderId: number; amount: number; paidAt: number; description: string };
+
+// Valores que o painel não tem como descobrir sozinho — editáveis na própria página.
+const DEFAULT_CONFIG = { adPerDay: 102, adByDay: {} as Record<string, number>, feePct: 0, feeFixed: 0, fixedMonthly: 0, usdBrl: 5.5 };
+type FinConfig = typeof DEFAULT_CONFIG;
 
 export const STEPS = [
   { id: 'visita',          label: 'Entrou no site' },
@@ -37,6 +44,8 @@ const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) :
 
 export function setupFunnel(app: Express, supabase: SupabaseClient) {
   const PB = () => supabase.storage.from(BUCKET);
+  initCosts(supabase);
+  let paidOrdersSince: (since: number) => Promise<PaidOrder[]> = async () => [];
   let buffer: Ev[] = [];
   const fileCache = new Map<string, Ev[]>(); // lotes já gravados não mudam: lê cada um só uma vez
 
@@ -128,7 +137,63 @@ export function setupFunnel(app: Express, supabase: SupabaseClient) {
     }
   });
 
-  return { record, linkOrder, sidForOrder, flush };
+  // ── Financeiro: receita (pedidos pagos), anúncios, taxas, IA e fixos ──
+  const authOk = (req: any) => !!process.env.PAINEL_KEY && (req.query.k === process.env.PAINEL_KEY || req.body?.k === process.env.PAINEL_KEY);
+  async function loadConfig(): Promise<FinConfig> {
+    try { const { data } = await PB().download('painel/config.json'); if (data) return { ...DEFAULT_CONFIG, ...JSON.parse(await data.text()) }; } catch {}
+    return { ...DEFAULT_CONFIG };
+  }
+  app.post('/api/painel/config', async (req, res) => {
+    if (!authOk(req)) return res.status(401).json({ message: 'Chave inválida.' });
+    const cur = await loadConfig();
+    const num = (v: any, d: number) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
+    const b = req.body || {};
+    const next: FinConfig = {
+      adPerDay: num(b.adPerDay, cur.adPerDay), feePct: num(b.feePct, cur.feePct), feeFixed: num(b.feeFixed, cur.feeFixed),
+      fixedMonthly: num(b.fixedMonthly, cur.fixedMonthly), usdBrl: num(b.usdBrl, cur.usdBrl) || cur.usdBrl,
+      adByDay: { ...cur.adByDay },
+    };
+    if (b.day && /^\d{4}-\d{2}-\d{2}$/.test(b.day)) {
+      if (b.adDay === '' || b.adDay === null) delete next.adByDay[b.day]; else next.adByDay[b.day] = num(b.adDay, next.adPerDay);
+    }
+    await PB().upload('painel/config.json', Buffer.from(JSON.stringify(next)), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+    res.json(next);
+  });
+  app.get('/api/painel/financeiro', async (req, res) => {
+    if (!authOk(req)) return res.status(401).json({ message: 'Chave inválida.' });
+    const days = Math.min(31, Math.max(1, Number(req.query.days) || 1));
+    const dayList = Array.from({ length: days }, (_, i) => brDate(Date.now() - i * 86400_000));
+    try {
+      const cfg = await loadConfig();
+      const since = Date.parse(`${dayList[dayList.length - 1]}T03:00:00Z`); // meia-noite de Brasília
+      const orders = (await paidOrdersSince(since)).filter((o) => dayList.includes(brDate(o.paidAt)));
+      const perDay = [];
+      for (const day of dayList) {
+        const ords = orders.filter((o) => brDate(o.paidAt) === day);
+        const tests = ords.filter((o) => o.amount <= 1 || /TESTE/i.test(o.description));
+        const real = ords.filter((o) => !tests.includes(o));
+        const revenue = real.reduce((a, o) => a + o.amount, 0);
+        const ai = await costsForDay(day);
+        const aiUsd = ai.reduce((a, e) => a + e.usd, 0);
+        const count = (k: string) => ai.filter((e) => e.kind === k).length;
+        const ad = cfg.adByDay[day] ?? cfg.adPerDay;
+        const fees = revenue * (cfg.feePct / 100) + real.length * cfg.feeFixed;
+        const aiBrl = aiUsd * cfg.usdBrl;
+        const fixed = cfg.fixedMonthly / 30;
+        perDay.push({
+          day, sales: real.length, tests: tests.length, revenue, ad, adCustom: day in cfg.adByDay, fees, aiBrl, aiUsd, fixed,
+          retratos: count('retrato'), atendimentos: count('atendente'),
+          profit: revenue - ad - fees - aiBrl - fixed,
+          byAmount: real.reduce((m: Record<string, number>, o) => { m[o.amount] = (m[o.amount] || 0) + 1; return m; }, {}),
+        });
+      }
+      res.json({ config: cfg, days: perDay });
+    } catch (e: any) {
+      res.status(500).json({ message: e.message });
+    }
+  });
+
+  return { record, linkOrder, sidForOrder, flush, setPaidOrdersSource: (fn: typeof paidOrdersSince) => { paidOrdersSince = fn; } };
 }
 
 export function summarize(evs: Ev[], range: { from: string; to: string }) {
