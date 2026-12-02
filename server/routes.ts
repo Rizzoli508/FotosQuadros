@@ -449,13 +449,6 @@ export async function registerRoutes(
     return out;
   }
 
-  async function deleteInputImages(m: GenMeta) {
-    try {
-      const paths = Array.from({ length: m.imageCount }, (_, i) => `generations/${m.orderId}/in-${i}.jpg`);
-      await PB().remove(paths);
-    } catch { /* ignora */ }
-  }
-
   async function purgeGeneration(orderId: number) {
     try {
       const { data } = await PB().list(`generations/${orderId}`, { limit: 100 });
@@ -504,7 +497,8 @@ export async function registerRoutes(
         meta.status = 'generated';
         meta.lastError = undefined;
         await saveGenMeta(meta);
-        deleteInputImages(meta); // privacidade: fotos originais saem assim que o retrato existe
+        // As fotos originais ficam guardadas (bucket privado) para refazer o retrato se o cliente reclamar;
+        // a limpeza automática abaixo apaga a pasta inteira do pedido 3 dias depois.
         console.log(`[Geração] Retrato gerado — orderId=${orderId} (tentativa ${meta.attempts})`);
       } catch (e: any) {
         meta.status = 'failed';
