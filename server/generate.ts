@@ -2,7 +2,7 @@
  * generate.ts — prompts dos estilos de retrato.
  *
  * Cada retrato é gerado com:
- *   1. a imagem do card do estilo, BORRADA, como referência de composição (pose, roupa, luz, fundo);
+ *   1. a imagem do card do estilo, BORRADA, como referência de composição (pose, luz, fundo — nunca gênero nem roupa);
  *   2. as fotos da cliente, que servem SÓ para saber quem é cada pessoa;
  *   3. este texto: referência + identidade + cena do estilo + acabamento (P&B ou colorido).
  *
@@ -12,7 +12,11 @@
 import fs from 'fs';
 import path from 'path';
 
-const REF_NOTE = `The FIRST image is a deliberately blurred COMPOSITION REFERENCE. Copy from it only the pose, body positions, framing, wardrobe, lighting and background. Never take any face, identity, skin tone or age from it. The other images are the real people to portray. `;
+const REF_NOTE = `The FIRST image is a deliberately blurred COMPOSITION REFERENCE. Copy from it only the pose, body positions, framing, lighting and background. Never take any face, identity, gender, hair, skin tone or age from it — the people in it are placeholders: if a position there looks like a girl but the client sent a boy for it, portray the boy (and vice versa). The other images are the real people to portray. `;
+
+// Quem aparece no retrato: exatamente as pessoas das fotos, cada uma com o próprio gênero (caso Maria Luiza, 01/12/2026:
+// família de 3 homens e 1 mulher virou 2 e 2 porque a referência tinha um menino e uma menina na frente).
+const WHO_RULE = `WHO IS IN THE PORTRAIT: show EXACTLY the people (and pets) from the uploaded photos — no one more, no one less; never invent a person or an animal to fill the composition. Keep each person's real gender, hair length and hairstyle, and facial hair exactly as in their photo: men stay men, women stay women, short hair stays short. Each uploaded person appears exactly once and must not be merged with anyone else. If the composition has more positions than people, adapt the pose to the real number of people. `;
 
 const IDENTITY_PEOPLE = `Use the uploaded photos of the people ONLY to learn who they are: face structure, eye shape and color, nose, lip shape, skin tone, freckles and marks, hair color and texture, facial hair, apparent age and body type. Each person must remain clearly recognizable as themselves. If several people appear in one photo, use each of them. Do NOT copy anything else from those photos — not the clothes, background, lighting, head angle or gaze. `;
 
@@ -84,7 +88,7 @@ const SCENES: Record<string, Record<string, Scene>> = {
     classico: { kind: 'pet', text: `Playful portrait taken from floor level. Two people and their dog stacked in a diagonal pile: one person lies at the bottom on their side, cheek resting on their hand, facing the camera with a relaxed, confident smile; the second person lies on top of them, chin resting on the first person's head, facing the camera with a warm, happy smile; the dog is at the top, chin resting on the second person's head and front paws draped forward, looking at the camera with a happy open mouth. The bottom person wears a soft gray sweater, the second person a cream knit sweater. All faces fully visible.` },
   },
   'pet_3': {
-    classico: { kind: 'pet', text: `Playful family portrait taken from floor level. Three people and their dog in a diagonal cascade: the dog at the bottom front lying on the floor facing the camera with a happy expression; the youngest person lying just behind and above the dog; one adult above them; the other adult at the top, resting an arm on the floor — keep each person's real age. All three people look at the camera with warm, joyful smiles, the adults with heads slightly tilted. Wardrobe: one adult in a plain navy button-up shirt, the other adult in a terracotta blouse, the youngest in a soft light top — no prints, no logos. All faces fully visible.` },
+    classico: { kind: 'pet', text: `Playful family portrait taken from floor level. Three people and their dog in a diagonal cascade: the dog at the bottom front lying on the floor facing the camera with a happy expression; the youngest person lying just behind and above the dog; one adult above them; the other adult at the top, resting an arm on the floor — keep each person's real age. All three people look at the camera with warm, joyful smiles, the adults with heads slightly tilted. Wardrobe: one adult in a plain navy button-up shirt, the other adult in a plain terracotta button-up shirt, the youngest in a soft light top — no prints, no logos. All faces fully visible.` },
   },
 };
 
@@ -129,6 +133,7 @@ export function buildPrompt(moldId: string, subStyle: string, finish: string, wi
   const fin = finish === 'color' ? 'color' : 'pb';
   return (withReference ? REF_NOTE : '')
     + (scene.kind === 'pet' ? IDENTITY_PET : IDENTITY_PEOPLE)
+    + WHO_RULE
     + WARDROBE_RULE
     + EXPRESSION_RULE
     + scene.text + ' '

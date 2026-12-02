@@ -1152,7 +1152,7 @@ export default function Home() {
   // real (handleGenerate) só roda depois que o pagamento é confirmado.
   const handleGenerateClick = () => {
     if (packResume && activePackSlot !== null && activePackSlot >= 1) { submitExtraPortrait(activePackSlot); return; }
-    if (!openStyleId || !hasAtLeastOnePhoto || isGenerating) return;
+    if (!openStyleId || !hasAllPhotos || isGenerating) return;
     // Pacote no modo antigo (já pago): gera de verdade, sem a tela de carregamento "de mentira"
     if (activePackSlot !== null) { handleGenerate(); return; }
     if (generatedImage && singleRegenCount >= 1) return;
@@ -1186,7 +1186,7 @@ export default function Home() {
   // mesmo que o cliente feche a página. Se algo falhar aqui, o fluxo antigo (gerar no navegador) segue valendo.
   const buildGenerationPayload = async () => {
     try {
-      if (!openStyleId || !hasAtLeastOnePhoto) return undefined;
+      if (!openStyleId || !hasAllPhotos) return undefined;
       const images = await Promise.all(faceSlots.filter(s => s.preview).map(s => compressImageForApi(s.preview!)));
       const { moldId, subStyle, finishParam } = resolveMold();
       return { moldId, subStyle, finish: finishParam, images };
@@ -1196,7 +1196,7 @@ export default function Home() {
   };
 
   const handleGenerate = async () => {
-    if (!openStyleId || !hasAtLeastOnePhoto || isGenerating) return;
+    if (!openStyleId || !hasAllPhotos || isGenerating) return;
     // Bloqueia segunda tentativa pelo botão principal (limite de 1 retry)
     if (generatedImage && singleRegenCount >= 1) return;
     if (generatedImage) setSingleRegenCount(c => c + 1);
@@ -1335,7 +1335,10 @@ export default function Home() {
   const currentLoadingPhrase = [...loadingPhrases].reverse().find(p => genProgress >= p.minProgress)?.text
     ?? loadingPhrases[0].text;
 
-  const hasAtLeastOnePhoto = faceSlots.some(s => s.file !== null);
+  // Só libera com a foto de TODAS as pessoas do estilo: com espaço vazio a IA inventa alguém (caso Josef, 01/12/2026)
+  const missingPhotoRoles = faceSlots.filter(s => s.file === null).map(s => s.role);
+  const hasAllPhotos = faceSlots.length > 0 && missingPhotoRoles.length === 0;
+  const hasSomePhoto = faceSlots.some(s => s.file !== null);
 
   // Checkout helpers
   const checkoutPages: ('dados' | 'pagamento')[] = ['dados', 'pagamento'];
@@ -1345,7 +1348,7 @@ export default function Home() {
   const checkoutIsLastPage = checkoutFormPage === checkoutTotalPages;
 
   const handleSubmit = () => {
-    if (!openStyleId || !hasAtLeastOnePhoto) return;
+    if (!openStyleId || !hasAllPhotos) return;
     createOrder.mutate({
       style: `${openStyleId}_${selectedSubStyle}`,
       finish,
@@ -1748,14 +1751,20 @@ export default function Home() {
                 </AnimatePresence>
                 {uploadNote && <p className="text-xs text-center mb-3" style={{ color: '#8a6a2a' }}>{uploadNote}</p>}
 
+                {hasSomePhoto && !hasAllPhotos && (
+                  <p className="text-xs text-center mb-3" style={{ color: '#8a6a2a' }}>
+                    Envie uma foto de cada pessoa. Falta: {missingPhotoRoles.join(', ')}.
+                  </p>
+                )}
+
                 {/* Botão gerar */}
                 <button
-                  disabled={!hasAtLeastOnePhoto || isGenerating || (!!generatedImage && singleRegenCount >= 1)}
+                  disabled={!hasAllPhotos || isGenerating || (!!generatedImage && singleRegenCount >= 1)}
                   onClick={handleGenerateClick}
                   data-testid="button-submit-order"
                   className={cn(
                     "w-full max-w-sm mx-auto block py-3.5 [@media(max-height:700px)]:py-3 font-sans font-semibold tracking-widest uppercase text-sm rounded-xl text-white transition-all",
-                    hasAtLeastOnePhoto && !isGenerating && !(generatedImage && singleRegenCount >= 1) ? "cursor-pointer hover:opacity-90" : "opacity-40 cursor-not-allowed"
+                    hasAllPhotos && !isGenerating && !(generatedImage && singleRegenCount >= 1) ? "cursor-pointer hover:opacity-90" : "opacity-40 cursor-not-allowed"
                   )}
                   style={{ background: '#C9A96E' }}
                 >
