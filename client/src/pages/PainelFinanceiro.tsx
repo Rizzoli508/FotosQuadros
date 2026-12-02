@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 // ── Custos e retorno (painel) ────────────────────────────────────────────────
-type FinDay = { day: string; sales: number; tests: number; revenue: number; ad: number; adCustom: boolean; fees: number; aiBrl: number; aiUsd: number; fixed: number; retratos: number; atendimentos: number; profit: number; byAmount: Record<string, number> };
+type FinDay = { day: string; sales: number; tests: number; revenue: number; ad: number; adCustom: boolean; adSyncedAt: number | null; fees: number; aiBrl: number; aiUsd: number; fixed: number; retratos: number; atendimentos: number; profit: number; byAmount: Record<string, number> };
 type FinConfig = { adPerDay: number; adByDay: Record<string, number>; feePct: number; feeFixed: number; fixedMonthly: number; usdBrl: number };
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dayLabel = (d: string) => { const [, m, dd] = d.split('-'); return `${dd}/${m}`; };
@@ -47,6 +47,11 @@ export default function Financeiro({ k, days, offset = 0 }: { k: string; days: n
   const cpa = t.sales ? t.ad / t.sales : 0;
   const ticket = t.sales ? t.revenue / t.sales : 0;
   const c = fin.config;
+  // De onde vem o gasto: real da Meta (com a hora da última atualização) ou estimado pelo valor padrão
+  const synced = fin.days.map(d => d.adSyncedAt).filter((x): x is number => !!x);
+  const allSynced = synced.length === fin.days.length;
+  const lastSync = synced.length ? new Date(Math.max(...synced)).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  const adSource = allSynced ? `real da Meta · atualizado ${lastSync}` : synced.length ? `parte real (Meta ${lastSync}), parte estimada` : `estimado (${brl(c.adPerDay)}/dia)`;
   const today = fin.days[0];
   const fields: [string, string][] = [
     ['adPerDay', 'Anúncio por dia (padrão, R$)'],
@@ -101,7 +106,7 @@ export default function Financeiro({ k, days, offset = 0 }: { k: string; days: n
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         <Card label="Receita" value={brl(t.revenue)} sub={`${t.sales} venda${t.sales === 1 ? '' : 's'} · ticket ${brl(ticket)}`} />
-        <Card label="Anúncios" value={brl(t.ad)} sub={`${brl(c.adPerDay)}/dia`} />
+        <Card label="Anúncios" value={brl(t.ad)} sub={adSource} />
         <Card label="Lucro" value={brl(t.profit)} sub="receita − todos os custos" tone={t.profit >= 0 ? 'good' : 'bad'} />
         <Card label="ROAS" value={roas ? `${roas.toFixed(2)}x` : '—'} sub={cpa ? `custo por venda ${brl(cpa)}` : 'sem vendas'} tone={roas >= 1 ? 'good' : roas ? 'bad' : undefined} />
       </div>
@@ -114,7 +119,7 @@ export default function Financeiro({ k, days, offset = 0 }: { k: string; days: n
           </div>
         ))}
         {t.tests > 0 && <p className="text-[11px] text-stone-500">{t.tests} pedido(s) de teste (R$ 1) fora da conta.</p>}
-        <p className="text-[11px] text-stone-500">Custo de IA contado a partir de 02/12/2026. O anúncio usa o valor configurado por dia (não puxa do Facebook).</p>
+        <p className="text-[11px] text-stone-500">Custo de IA contado a partir de 02/12/2026. Gasto de anúncio: {adSource}. Vendas, taxas e IA são em tempo real.</p>
       </div>
 
       {fin.days.length > 1 && (

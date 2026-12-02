@@ -13,7 +13,7 @@ import { costsForDay, initCosts } from './costs';
 export type PaidOrder = { orderId: number; amount: number; paidAt: number; description: string };
 
 // Valores que o painel não tem como descobrir sozinho — editáveis na própria página.
-const DEFAULT_CONFIG = { adPerDay: 102, adByDay: {} as Record<string, number>, feePct: 0, feeFixed: 0, fixedMonthly: 0, usdBrl: 5.5 };
+const DEFAULT_CONFIG = { adPerDay: 102, adByDay: {} as Record<string, number>, adSyncedAt: {} as Record<string, number>, feePct: 0, feeFixed: 0, fixedMonthly: 0, usdBrl: 5.5 };
 type FinConfig = typeof DEFAULT_CONFIG;
 
 export const STEPS = [
@@ -156,10 +156,15 @@ export function setupFunnel(app: Express, supabase: SupabaseClient) {
     const next: FinConfig = {
       adPerDay: num(b.adPerDay, cur.adPerDay), feePct: num(b.feePct, cur.feePct), feeFixed: num(b.feeFixed, cur.feeFixed),
       fixedMonthly: num(b.fixedMonthly, cur.fixedMonthly), usdBrl: num(b.usdBrl, cur.usdBrl) || cur.usdBrl,
-      adByDay: { ...cur.adByDay },
+      adByDay: { ...cur.adByDay }, adSyncedAt: { ...(cur.adSyncedAt || {}) },
     };
     if (b.day && /^\d{4}-\d{2}-\d{2}$/.test(b.day)) {
-      if (b.adDay === '' || b.adDay === null) delete next.adByDay[b.day]; else next.adByDay[b.day] = num(b.adDay, next.adPerDay);
+      if (b.adDay === '' || b.adDay === null) { delete next.adByDay[b.day]; delete next.adSyncedAt[b.day]; }
+      else {
+        next.adByDay[b.day] = num(b.adDay, next.adPerDay);
+        // Gasto real vindo da Meta (tarefa agendada) guarda a hora; valor digitado à mão não.
+        if (b.source === 'meta') next.adSyncedAt[b.day] = Date.now(); else delete next.adSyncedAt[b.day];
+      }
     }
     cfgCache = next;
     await PB().upload('painel/config.json', Buffer.from(JSON.stringify(next)), { contentType: 'application/json', upsert: true, cacheControl: '0' });
@@ -188,7 +193,7 @@ export function setupFunnel(app: Express, supabase: SupabaseClient) {
         const aiBrl = aiUsd * cfg.usdBrl;
         const fixed = cfg.fixedMonthly / 30;
         perDay.push({
-          day, sales: real.length, tests: tests.length, revenue, ad, adCustom: day in cfg.adByDay, fees, aiBrl, aiUsd, fixed,
+          day, sales: real.length, tests: tests.length, revenue, ad, adCustom: day in cfg.adByDay, adSyncedAt: (cfg.adSyncedAt || {})[day] || null, fees, aiBrl, aiUsd, fixed,
           retratos: count('retrato'), atendimentos: count('atendente'),
           profit: revenue - ad - fees - aiBrl - fixed,
           byAmount: real.reduce((m: Record<string, number>, o) => { m[o.amount] = (m[o.amount] || 0) + 1; return m; }, {}),
