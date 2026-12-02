@@ -2060,7 +2060,7 @@ export default function Home() {
                   <span className="flex gap-px leading-none" style={{ color: '#C9A96E', fontSize: '11px' }}>
                     {[0, 1, 2, 3, 4].map(n => <span key={n}>★</span>)}
                   </span>
-                  <span>4,9 · mais de 10.000 famílias já eternizaram seus momentos</span>
+                  <span className="whitespace-nowrap">4,9 · mais de 10.000 famílias atendidas</span>
                 </div>
               </motion.div>
 
