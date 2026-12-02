@@ -2258,7 +2258,7 @@ export default function Home() {
               </div>
 
               {/* Depoimentos */}
-              <div className="mt-14 md:mt-24 mb-20 max-w-3xl mx-auto">
+              <div className="mt-14 md:mt-24 mb-2 max-w-3xl mx-auto">
                 <h2 className="font-serif text-2xl md:text-4xl text-center leading-snug" style={{ color: '#2d2620' }}>
                   O que nossos clientes dizem
                   <br className="hidden sm:block" /> sobre seus retratos
