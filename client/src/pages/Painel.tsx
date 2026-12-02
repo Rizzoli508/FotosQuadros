@@ -23,12 +23,13 @@ function getKey(): string {
 }
 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
-const PERIODS = [{ d: 1, l: 'Hoje' }, { d: 2, l: 'Ontem e hoje' }, { d: 7, l: '7 dias' }, { d: 30, l: '30 dias' }];
+const PERIODS = [{ d: 1, o: 0, l: 'Hoje' }, { d: 1, o: 1, l: 'Ontem' }, { d: 2, o: 0, l: 'Ontem e hoje' }, { d: 7, o: 0, l: '7 dias' }, { d: 30, o: 0, l: '30 dias' }];
 
 export default function Painel() {
   const [key, setKey] = useState(getKey);
   const [input, setInput] = useState('');
   const [days, setDays] = useState(1);
+  const [offset, setOffset] = useState(0);
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
@@ -37,14 +38,14 @@ export default function Painel() {
     if (!key) return;
     setLoading(true); setErr('');
     try {
-      const r = await fetch(`/api/painel/funil?days=${days}&k=${encodeURIComponent(key)}`);
+      const r = await fetch(`/api/painel/funil?days=${days}&offset=${offset}&k=${encodeURIComponent(key)}`);
       if (r.status === 401) { setErr('Chave inválida.'); setKey(''); try { localStorage.removeItem('painel_k'); } catch {} return; }
       if (!r.ok) throw new Error();
       setData(await r.json());
     } catch { setErr('Não consegui carregar agora. Tente de novo.'); }
     finally { setLoading(false); }
   };
-  useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [key, days]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [key, days, offset]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!key) {
     return (
@@ -70,14 +71,14 @@ export default function Painel() {
           <h1 className="text-xl font-semibold">Painel Retravium</h1>
           <div className="flex flex-wrap gap-1">
             {PERIODS.map(p => (
-              <button key={p.d} onClick={() => setDays(p.d)}
-                className={`px-3 py-1.5 rounded-lg text-sm border ${days === p.d ? 'bg-stone-900 text-white border-stone-900' : 'bg-white'}`}>{p.l}</button>
+              <button key={p.l} onClick={() => { setDays(p.d); setOffset(p.o); }}
+                className={`px-3 py-1.5 rounded-lg text-sm border ${days === p.d && offset === p.o ? 'bg-stone-900 text-white border-stone-900' : 'bg-white'}`}>{p.l}</button>
             ))}
             <button onClick={load} className="px-3 py-1.5 rounded-lg text-sm border bg-white">{loading ? '…' : 'Atualizar'}</button>
           </div>
         </div>
         {err && <p className="text-sm text-red-600">{err}</p>}
-        <Financeiro k={key} days={days} />
+        <Financeiro k={key} days={days} offset={offset} />
         {data && (
           <>
             <section className="bg-white rounded-xl shadow-sm p-4 space-y-2">

@@ -125,13 +125,13 @@ export function setupFunnel(app: Express, supabase: SupabaseClient) {
     const key = process.env.PAINEL_KEY;
     if (!key || req.query.k !== key) return res.status(401).json({ message: 'Chave inválida.' });
     const days = Math.min(31, Math.max(1, Number(req.query.days) || 1));
-    const today = brDate(Date.now());
-    const dayList = Array.from({ length: days }, (_, i) => brDate(Date.now() - i * 86400_000));
+    const offset = Math.min(60, Math.max(0, Number(req.query.offset) || 0)); // 1 = começa ontem
+    const dayList = Array.from({ length: days }, (_, i) => brDate(Date.now() - (i + offset) * 86400_000));
     try {
       const all: Ev[] = [];
       for (const d of dayList) all.push(...(await loadDay(d)));
       all.push(...buffer.filter((e) => dayList.includes(brDate(e.t))));
-      res.json(summarize(all, { from: dayList[dayList.length - 1], to: today }));
+      res.json(summarize(all, { from: dayList[dayList.length - 1], to: dayList[0] }));
     } catch (e: any) {
       res.status(500).json({ message: e.message });
     }
@@ -162,7 +162,8 @@ export function setupFunnel(app: Express, supabase: SupabaseClient) {
   app.get('/api/painel/financeiro', async (req, res) => {
     if (!authOk(req)) return res.status(401).json({ message: 'Chave inválida.' });
     const days = Math.min(31, Math.max(1, Number(req.query.days) || 1));
-    const dayList = Array.from({ length: days }, (_, i) => brDate(Date.now() - i * 86400_000));
+    const offset = Math.min(60, Math.max(0, Number(req.query.offset) || 0)); // 1 = começa ontem
+    const dayList = Array.from({ length: days }, (_, i) => brDate(Date.now() - (i + offset) * 86400_000));
     try {
       const cfg = await loadConfig();
       const since = Date.parse(`${dayList[dayList.length - 1]}T03:00:00Z`); // meia-noite de Brasília

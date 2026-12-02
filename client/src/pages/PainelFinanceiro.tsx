@@ -16,7 +16,7 @@ function Card({ label, value, sub, tone }: { label: string; value: string; sub?:
   );
 }
 
-export default function Financeiro({ k, days }: { k: string; days: number }) {
+export default function Financeiro({ k, days, offset = 0 }: { k: string; days: number; offset?: number }) {
   const [fin, setFin] = useState<{ config: FinConfig; days: FinDay[] } | null>(null);
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -24,11 +24,11 @@ export default function Financeiro({ k, days }: { k: string; days: number }) {
 
   const load = async () => {
     try {
-      const r = await fetch(`/api/painel/financeiro?days=${days}&k=${encodeURIComponent(k)}`);
+      const r = await fetch(`/api/painel/financeiro?days=${days}&offset=${offset}&k=${encodeURIComponent(k)}`);
       if (r.ok) setFin(await r.json());
     } catch {}
   };
-  useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [k, days]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [k, days, offset]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async (body: Record<string, unknown>) => {
     setSaving(true);
@@ -89,7 +89,7 @@ export default function Financeiro({ k, days }: { k: string; days: number }) {
             className="w-full bg-stone-900 text-white rounded-lg py-2">{saving ? 'Salvando…' : 'Salvar'}</button>
           {today && (
             <label className="flex items-center justify-between gap-3 pt-2 border-t">
-              <span>Anúncio só de hoje ({dayLabel(today.day)}), se for diferente do padrão</span>
+              <span>Anúncio só do dia {dayLabel(today.day)}, se for diferente do padrão</span>
               <span className="flex gap-1">
                 <input inputMode="decimal" className="w-24 border rounded px-2 py-1 text-right" value={form.adToday ?? ''} onChange={e => setForm({ ...form, adToday: e.target.value.replace(',', '.') })} />
                 <button disabled={saving} onClick={() => save({ day: today.day, adDay: form.adToday })} className="px-2 rounded bg-stone-900 text-white">OK</button>
