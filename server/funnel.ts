@@ -141,7 +141,10 @@ export function setupFunnel(app: Express, supabase: SupabaseClient) {
 
   // ── Financeiro: receita (pedidos pagos), anúncios, taxas, IA e fixos ──
   const authOk = (req: any) => !!process.env.PAINEL_KEY && (req.query.k === process.env.PAINEL_KEY || req.body?.k === process.env.PAINEL_KEY);
+  // Cópia em memória: o Storage às vezes devolve a versão antiga logo depois de sobrescrever
+  let cfgCache: FinConfig | null = null;
   async function loadConfig(): Promise<FinConfig> {
+    if (cfgCache) return cfgCache;
     try { const { data } = await PB().download('painel/config.json'); if (data) return { ...DEFAULT_CONFIG, ...JSON.parse(await data.text()) }; } catch {}
     return { ...DEFAULT_CONFIG };
   }
@@ -158,6 +161,7 @@ export function setupFunnel(app: Express, supabase: SupabaseClient) {
     if (b.day && /^\d{4}-\d{2}-\d{2}$/.test(b.day)) {
       if (b.adDay === '' || b.adDay === null) delete next.adByDay[b.day]; else next.adByDay[b.day] = num(b.adDay, next.adPerDay);
     }
+    cfgCache = next;
     await PB().upload('painel/config.json', Buffer.from(JSON.stringify(next)), { contentType: 'application/json', upsert: true, cacheControl: '0' });
     res.json(next);
   });
