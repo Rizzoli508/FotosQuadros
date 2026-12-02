@@ -62,6 +62,7 @@ import { generatePortraitOpenAI, generatePortraitCustom } from "./generate-opena
 import { appendOrderToSheet, ensureSheetHeaders } from "./sheets";
 import { setupFunnel } from "./funnel";
 import { setupSupport } from "./support";
+import { setupCapi, contextFromRequest } from "./capi";
 import { sendText, sendImage, sendCopyCodeButton, getWhatsappStatus, getOwnPhone, normalizePhone } from "./whatsapp";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { PROMPTS } from "./generate";
@@ -118,6 +119,7 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
   const funnel = setupFunnel(app, supabase);
+  const capi = setupCapi(supabase);
 
   app.post(api.orders.create.path, async (req, res) => {
     try {
@@ -297,6 +299,8 @@ export async function registerRoutes(
     const contact = await loadOrderContact(orderId);
     deleteReminderFromSupabase(orderId); // cliente pagou: sem lembrete de Pix
     funnel.sidForOrder(orderId).then((sid) => { if (sid) funnel.record({ sid, step: 'pagou' }); });
+    // Venda confirmada → Meta (API de Conversões), mesmo que a pessoa já tenha fechado o site
+    if (contact && Number(contact.amount) > 1) capi.sendPurchase(orderId, Number(contact.amount), contact.description || '').catch(() => {});
 
     const delivery = await getDelivery(orderId);
     const phone = contact?.phone || delivery?.phone;
@@ -961,6 +965,7 @@ export async function registerRoutes(
       await saveOrderContact({ orderId: order.id, phone: phone || '', name, description, amount: Number(amount), createdAt: Date.now() });
       const orderToken = await saveGeneration(order.id, req.body.generation, creditsFor(amount, description));
       if (typeof req.body.sid === 'string') { funnel.record({ sid: req.body.sid, step: 'pix_gerado' }); funnel.linkOrder(order.id, req.body.sid); }
+      capi.saveContext(order.id, contextFromRequest(req));
 
       // Salva lembrete no Supabase — sobrevive a restarts do servidor
       if (pix.pixCopyPaste && phone) {
@@ -1232,6 +1237,7 @@ export async function registerRoutes(
       await saveOrderContact({ orderId: order.id, phone: phone || '', name, description, amount: Number(amount), createdAt: Date.now() });
       const orderToken = await saveGeneration(order.id, req.body.generation, creditsFor(amount, description));
       if (typeof req.body.sid === 'string') { funnel.record({ sid: req.body.sid, step: 'pix_gerado' }); await funnel.linkOrder(order.id, req.body.sid); }
+      await capi.saveContext(order.id, contextFromRequest(req));
       handlePaid(order.id).catch((e) => console.error(`[Cartão] Erro ao confirmar pedido ${order.id}:`, e.message));
       return res.json({ status: 'APPROVED', orderId: order.id, orderToken: orderToken || undefined, serverGeneration: !!orderToken });
     } catch (err: any) {

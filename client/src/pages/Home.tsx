@@ -4,7 +4,7 @@ import { useLocation } from 'wouter';
 import { Camera, Check, ChevronDown, Star, X, Plus, User, ChevronRight, Download, MessageCircle, RotateCcw, Truck, Package, Lock, ShieldCheck, CheckCircle, Clock } from 'lucide-react';
 import { useCreateOrder } from '@/hooks/use-orders';
 import { cn } from '@/lib/utils';
-import { track, visitId } from '@/lib/track';
+import { track, visitId, fbIds } from '@/lib/track';
 import { useDropzone } from 'react-dropzone';
 import reviewMaeFilhaImg from '@assets/review_maefilha.jpg';
 import visaLogo from '@assets/visa.svg';
@@ -843,7 +843,7 @@ export default function Home() {
         const res = await fetch('/api/payments/pix', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, generation, sid: visitId() }),
+          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, generation, sid: visitId(), ...fbIds() }),
         });
         const data = await res.json();
         if (!res.ok) { setCheckoutError(data.message || 'Erro ao gerar Pix.'); return; }
@@ -874,7 +874,7 @@ export default function Home() {
         const res = await fetch('/api/payments/card', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, card: cardForm, generation, sid: visitId() }),
+          body: JSON.stringify({ ...form, amount: checkoutProduct.amount, description: checkoutProduct.description, card: cardForm, generation, sid: visitId(), ...fbIds() }),
         });
         const data = await res.json();
         if (!res.ok) { setCheckoutError(data.message || 'Cartão recusado. Verifique os dados.'); return; }
@@ -890,7 +890,7 @@ export default function Home() {
         if (data.orderId) registerDelivery(data.orderId);
         // Salva o pedido (inclui endereço do quadro, se houver) antes de qualquer desvio de tela
         await saveOrderToSheet(data.orderId || undefined);
-        (window as any).fbq?.('track', 'Purchase', { value: checkoutProduct.amount, currency: 'BRL' });
+        (window as any).fbq?.('track', 'Purchase', { value: checkoutProduct.amount, currency: 'BRL' }, data.orderId ? { eventID: `purchase-${data.orderId}` } : undefined);
         const total = selectedPack.credits;
         const remaining = total - 1;
         if (remaining > 0 && !serverGen) {
@@ -1004,7 +1004,7 @@ export default function Home() {
         const data = await res.json();
         if (data.paid) {
           clearInterval(interval);
-          (window as any).fbq?.('track', 'Purchase', { value: checkoutProduct?.amount, currency: 'BRL' });
+          (window as any).fbq?.('track', 'Purchase', { value: checkoutProduct?.amount, currency: 'BRL' }, { eventID: `purchase-${pixOrderId}` });
           setCheckoutStep('success');
           setCheckoutOpen(false);
           setOrderPageOpen(true);

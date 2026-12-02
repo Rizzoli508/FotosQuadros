@@ -16,6 +16,9 @@ function sessionInfo() {
     src = q.get('utm_content') || q.get('utm_campaign') || q.get('utm_source') || (q.get('fbclid') ? 'facebook' : '')
       || (document.referrer && !document.referrer.includes(window.location.host) ? new URL(document.referrer).hostname : '');
     try { s?.setItem('rt_sid', sid); s?.setItem('rt_path', path); s?.setItem('rt_src', src); } catch {}
+    // Clique do anúncio (fbclid): guardado para a API de Conversões da Meta casar a venda com o anúncio
+    const fbclid = q.get('fbclid');
+    if (fbclid) { try { s?.setItem('rt_fbclid', fbclid); s?.setItem('rt_fbclid_at', String(Date.now())); } catch {} }
   }
   return { sid, path, src };
 }
@@ -44,4 +47,20 @@ export function track(step: string, extra: { pack?: number } = {}) {
 /** Id da visita, mandado junto com o pagamento para o servidor marcar "pagou" mesmo com o site fechado. */
 export function visitId(): string {
   try { return sessionInfo().sid; } catch { return ''; }
+}
+
+/** Identificadores do Facebook do navegador, mandados com o pagamento para a API de Conversões. */
+export function fbIds(): { fbp?: string; fbc?: string; sourceUrl: string } {
+  const cookie = (n: string) => { try { return document.cookie.split('; ').find(c => c.startsWith(n + '='))?.split('=')[1]; } catch { return undefined; } };
+  let fbc = cookie('_fbc');
+  if (!fbc) {
+    try {
+      const id = window.sessionStorage.getItem('rt_fbclid');
+      const at = window.sessionStorage.getItem('rt_fbclid_at') || String(Date.now());
+      if (id) fbc = `fb.1.${at}.${id}`;
+    } catch {}
+  }
+  let path = window.location.pathname;
+  try { path = window.sessionStorage.getItem('rt_path') || path; } catch {}
+  return { fbp: cookie('_fbp'), fbc, sourceUrl: window.location.origin + path };
 }
