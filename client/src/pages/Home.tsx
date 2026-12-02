@@ -2055,6 +2055,13 @@ export default function Home() {
                   {/* Overlay semi-transparente extra para dificultar captura */}
                   <div className="absolute inset-0 pointer-events-none" style={{ background: 'rgba(201,169,110,0.04)' }} />
                 </div>
+                {/* Prova social discreta logo abaixo da imagem */}
+                <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px]" style={{ color: 'rgba(45,38,32,0.55)' }}>
+                  <span className="flex gap-px leading-none" style={{ color: '#C9A96E', fontSize: '11px' }}>
+                    {[0, 1, 2, 3, 4].map(n => <span key={n}>★</span>)}
+                  </span>
+                  <span>4,9 · mais de 10.000 famílias já eternizaram seus momentos</span>
+                </div>
               </motion.div>
 
               {/* Título — abaixo da foto, em dourado */}
