@@ -553,7 +553,7 @@ export default function Home() {
   const [pixCopied, setPixCopied] = useState(false);
   const [cardForm, setCardForm] = useState({ holderName: '', number: '', expiryMonth: '', expiryYear: '', ccv: '' });
   const [checkoutFormPage, setCheckoutFormPage] = useState(1);
-  // CTA fixo da página final — aparece quando o botão "Liberar meu retrato" sai da tela (rolando pra baixo)
+  // CTA fixo da página final — aparece quando o botão "Escolher meu plano" sai da tela (rolando pra baixo)
   const finalCtaRef = useRef<HTMLButtonElement>(null);
   const [showStickyCta, setShowStickyCta] = useState(false);
   const [genProgress, setGenProgress] = useState(0);
@@ -2214,8 +2214,7 @@ export default function Home() {
                   className="w-full mt-5 py-4 rounded-xl font-sans font-bold text-sm uppercase tracking-widest text-white transition-opacity hover:opacity-90 shadow-md flex items-center justify-center gap-2"
                   style={{ background: '#C9A96E' }}
                 >
-                  <Lock className="w-4 h-4" />
-                  Liberar meu retrato · R$ {livePacks.find(p => p.id === selectedPackId)?.price}
+                  Escolher meu plano
                 </button>
 
                 {/* Garantia + métodos de pagamento — mesmo bloco do RevivaFotos */}
@@ -2377,8 +2376,7 @@ export default function Home() {
             className="mx-auto w-full max-w-md py-4 rounded-full font-sans font-bold text-sm uppercase tracking-widest text-white shadow-lg transition-opacity hover:opacity-90 flex items-center justify-center gap-2"
             style={{ background: '#C9A96E' }}
           >
-            <Lock className="w-4 h-4" />
-            Liberar meu retrato · R$ {livePacks.find(p => p.id === selectedPackId)?.price}
+            Escolher meu plano
           </button>
         </div>
       )}
