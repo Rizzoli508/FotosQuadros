@@ -348,9 +348,6 @@ function PortraitPlaceholder({ className = '', label = 'Seu retrato', image }: {
         transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut', repeatDelay: 0.6 }}
       />
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white">
-        <div className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: 'rgba(45,38,32,0.25)', backdropFilter: 'blur(4px)' }}>
-          <Lock className="w-5 h-5" />
-        </div>
         {label && <span className="font-serif italic text-lg drop-shadow">{label}</span>}
       </div>
     </div>
