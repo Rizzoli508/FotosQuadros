@@ -44,6 +44,8 @@ export async function generatePortraitOpenAI(
   subStyle: string,
   finish: string,
   images: string[],
+  /** Correção pedida pelo cliente (atendimento no WhatsApp), em inglês. Tem prioridade sobre a cena. */
+  correction?: string,
 ): Promise<{ imageBase64: string; mimeType: string }> {
   const subs = PROMPTS[moldId];
   if (!subs) throw new Error(`Mold ID não encontrado: ${moldId}`);
@@ -60,7 +62,8 @@ export async function generatePortraitOpenAI(
     console.log(`[openai] Menos fotos que o estilo (${images.length}/${expected}) — contagem: ${counted ? `${counted.people} pessoa(s), ${counted.pets} pet(s)` : 'falhou'} → ${real ? 'cena só com quem está nas fotos' : 'estilo normal'}`);
   }
   const refPath = real ? null : referenceFor(moldId, styleKey, fin);
-  const prompt = buildPrompt(moldId, styleKey, fin, !!refPath, real || undefined);
+  const prompt = buildPrompt(moldId, styleKey, fin, !!refPath, real || undefined)
+    + (correction ? ` CLIENT CORRECTION — highest priority, overrides anything above where they conflict: ${correction}` : '');
   const people = await toImageFiles(images);
   const files = refPath
     ? [await toFile(fs.readFileSync(refPath), 'referencia.jpg', { type: 'image/jpeg' }), ...people]

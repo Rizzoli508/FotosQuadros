@@ -61,6 +61,7 @@ import {
 import { generatePortraitOpenAI, generatePortraitCustom } from "./generate-openai";
 import { appendOrderToSheet, ensureSheetHeaders } from "./sheets";
 import { setupFunnel } from "./funnel";
+import { setupSupport } from "./support";
 import { sendText, sendImage, sendCopyCodeButton, getWhatsappStatus, getOwnPhone, normalizePhone } from "./whatsapp";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { PROMPTS } from "./generate";
@@ -183,6 +184,7 @@ export async function registerRoutes(
 
   async function saveOrderContact(c: OrderContact) {
     contactCache.set(c.orderId, c);
+    if (c.phone) indexPhone(c.phone, c.orderId).catch(() => {});
     try {
       await supabase.storage.from('portraits').upload(
         `orders/${c.orderId}.json`,
@@ -192,6 +194,38 @@ export async function registerRoutes(
     } catch (e: any) {
       console.error(`[Pedido] Erro ao salvar contato — orderId=${c.orderId}:`, e.message);
     }
+  }
+
+  // Índice telefone → pedidos (usado pelo atendente do WhatsApp para achar o pedido de quem manda mensagem)
+  async function indexPhone(phone: string, orderId: number) {
+    const p = `support/phones/${normalizePhone(phone)}.json`;
+    let ids: number[] = [];
+    try { const { data } = await supabase.storage.from(PRIVATE_BUCKET).download(p); if (data) ids = JSON.parse(await data.text()); } catch {}
+    if (!ids.includes(orderId)) ids.push(orderId);
+    await supabase.storage.from(PRIVATE_BUCKET).upload(p, Buffer.from(JSON.stringify(ids.slice(-20))), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+  }
+  async function findOrdersByPhone(phone: string) {
+    const norm = normalizePhone(phone);
+    let ids: number[] = [];
+    try { const { data } = await supabase.storage.from(PRIVATE_BUCKET).download(`support/phones/${norm}.json`); if (data) ids = JSON.parse(await data.text()); } catch {}
+    if (!ids.length) {
+      // Pedidos de antes do índice: procura entre os mais recentes
+      const { data: files } = await supabase.storage.from('portraits').list('orders', { limit: 150, sortBy: { column: 'created_at', order: 'desc' } });
+      const found: number[] = [];
+      for (let i = 0; i < (files || []).length; i += 15) {
+        await Promise.all((files || []).slice(i, i + 15).map(async (f) => {
+          const id = parseInt(f.name, 10);
+          if (!id) return;
+          const c = await loadOrderContact(id);
+          if (c?.phone && normalizePhone(c.phone) === norm) found.push(id);
+        }));
+      }
+      ids = found;
+      for (const id of found) indexPhone(norm, id).catch(() => {});
+    }
+    const out = [];
+    for (const id of ids) { const c = await loadOrderContact(id); if (c) out.push(c); }
+    return out.sort((a, b) => b.createdAt - a.createdAt);
   }
 
   async function loadOrderContact(orderId: number): Promise<OrderContact | null> {
@@ -876,6 +910,22 @@ export async function registerRoutes(
   const runBackgroundJobs = () => { processOverdueReminders(); processFollowups(); processPendingGenerations(); };
   setInterval(runBackgroundJobs, 2 * 60 * 1000);
   setTimeout(runBackgroundJobs, 15_000);
+
+  // ── Atendente automático do WhatsApp (liga com SUPPORT_BOT=1) ──
+  setupSupport(app, {
+    supabase, privateBucket: PRIVATE_BUCKET, findOrdersByPhone, loadGenMeta, loadInputImages, alertOwner,
+    cancelUpsell: async (phone: string) => {
+      const path = `followups/${normalizePhone(phone)}.json`;
+      try {
+        const { data } = await supabase.storage.from('portraits').download(path);
+        if (!data) return;
+        const f = JSON.parse(await data.text());
+        if (f.sent) return;
+        await supabase.storage.from('portraits').upload(path, Buffer.from(JSON.stringify({ ...f, sent: true })), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+        console.log(`[Atendente] Oferta de desconto cancelada — reclamação de ${normalizePhone(phone).slice(-4)}`);
+      } catch {}
+    },
+  });
 
   // ── Pix via AppMax ──
   app.post('/api/payments/pix', async (req, res) => {
