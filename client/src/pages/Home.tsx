@@ -522,6 +522,7 @@ export default function Home() {
     return roles.map(r => ({ role: r, file: null, preview: null }));
   });
   const [finish, setFinish] = useState<'bw' | 'color'>('color');
+  const [photosTogether, setPhotosTogether] = useState(false); // "quem falta está junto numa das fotos"
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [previewReady, setPreviewReady] = useState(false);
@@ -1067,6 +1068,7 @@ export default function Home() {
   const handleOpenStyle = (moldId: string, category: typeof CATEGORIES[number]) => {
     const roles: string[] = (category.molds.find(m => m.id === moldId) as any)?.roles ?? category.roles;
     setFaceSlots(roles.map(role => ({ role, file: null, preview: null })));
+    setPhotosTogether(false);
     setOpenStyleId(moldId);
     const intimoIds = ['2p_2i','2p_3i','2p_4i','2p_5i','2p_6i','mae_2','mae_4'];
     setSelectedSubStyle(intimoIds.includes(moldId) ? 'intimo' : 'classico');
@@ -1335,10 +1337,11 @@ export default function Home() {
   const currentLoadingPhrase = [...loadingPhrases].reverse().find(p => genProgress >= p.minProgress)?.text
     ?? loadingPhrases[0].text;
 
-  // Só libera com a foto de TODAS as pessoas do estilo: com espaço vazio a IA inventa alguém (caso Josef, 01/12/2026)
+  // Só libera com a foto de TODAS as pessoas do estilo (com espaço vazio a IA inventava alguém — caso Josef, 01/12/2026),
+  // ou quando a pessoa confirma que quem falta aparece junto numa das fotos enviadas (o prompt usa todos que aparecem nelas).
   const missingPhotoRoles = faceSlots.filter(s => s.file === null).map(s => s.role);
-  const hasAllPhotos = faceSlots.length > 0 && missingPhotoRoles.length === 0;
   const hasSomePhoto = faceSlots.some(s => s.file !== null);
+  const hasAllPhotos = faceSlots.length > 0 && (missingPhotoRoles.length === 0 || (photosTogether && hasSomePhoto));
 
   // Checkout helpers
   const checkoutPages: ('dados' | 'pagamento')[] = ['dados', 'pagamento'];
@@ -1751,10 +1754,22 @@ export default function Home() {
                 </AnimatePresence>
                 {uploadNote && <p className="text-xs text-center mb-3" style={{ color: '#8a6a2a' }}>{uploadNote}</p>}
 
-                {hasSomePhoto && !hasAllPhotos && (
-                  <p className="text-xs text-center mb-3" style={{ color: '#8a6a2a' }}>
-                    Envie uma foto de cada pessoa. Falta: {missingPhotoRoles.join(', ')}.
-                  </p>
+                {hasSomePhoto && missingPhotoRoles.length > 0 && (
+                  <div className="text-xs text-center mb-3 leading-relaxed" style={{ color: '#8a6a2a' }}>
+                    {photosTogether ? (
+                      <>
+                        Certo! O retrato vai mostrar todas as pessoas que aparecem nas fotos enviadas.{' '}
+                        <button type="button" className="underline" onClick={() => setPhotosTogether(false)}>Desfazer</button>
+                      </>
+                    ) : (
+                      <>
+                        Envie uma foto de cada pessoa. Falta: {missingPhotoRoles.join(', ')}.<br />
+                        <button type="button" className="underline font-semibold mt-1" onClick={() => setPhotosTogether(true)}>
+                          Quem falta já está junto numa das fotos
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
 
                 {/* Botão gerar */}
