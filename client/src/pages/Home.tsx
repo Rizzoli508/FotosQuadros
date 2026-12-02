@@ -328,10 +328,16 @@ function PixIcon({ className = 'w-4 h-4', color = '#32BCAD' }: { className?: str
 }
 
 // Prévia "bloqueada" no formato do retrato gerado (4:5). Não mostra nada da foto enviada.
-function PortraitPlaceholder({ className = '', label = 'Seu retrato' }: { className?: string; label?: string }) {
+function PortraitPlaceholder({ className = '', label = 'Seu retrato', image }: { className?: string; label?: string; image?: string | null }) {
   return (
     <div className={`relative aspect-[4/5] overflow-hidden rounded-2xl ${className}`}
       style={{ background: 'radial-gradient(120% 90% at 30% 20%, #f3e6c8 0%, #d9c08f 45%, #b8955a 100%)' }}>
+      {/* Foto de exemplo do estilo escolhido, MUITO borrada: dá a ideia do retrato sem mostrar a pessoa do exemplo */}
+      {image && (
+        <img src={image} alt="" aria-hidden draggable={false}
+          className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
+          style={{ filter: 'blur(26px) saturate(1.1)', transform: 'scale(1.35)' }} />
+      )}
       <div className="absolute -top-10 -left-8 w-40 h-40 rounded-full blur-2xl opacity-60" style={{ background: '#fff6e0' }} />
       <div className="absolute bottom-0 right-0 w-44 h-44 rounded-full blur-3xl opacity-40" style={{ background: '#8a6a2a' }} />
       <motion.div
@@ -464,9 +470,9 @@ function CategorySection({ category, onOpenStyle }: { category: CategoryType; on
 // `description` é o nome que vai para a AppMax/planilha — manter estável.
 type PackId = 1 | 3 | 6;
 const PACKS: { id: PackId; credits: number; name: string; description: string; price: number; anchor: number; perUnit: string; badge?: string }[] = [
-  { id: 1, credits: 1, name: '1 Retrato', description: 'Retrato Digital HD retravium', price: 19, anchor: 49, perUnit: 'R$ 19 por retrato' },
-  { id: 3, credits: 3, name: '3 Retratos', description: 'Pack Família — 3 Retratos HD retravium', price: 29, anchor: 87, perUnit: 'R$ 9,67 por retrato', badge: 'Mais Popular' },
-  { id: 6, credits: 6, name: '6 Retratos', description: 'Pack Memórias — 6 Retratos HD retravium', price: 49, anchor: 174, perUnit: 'R$ 8,17 por retrato', badge: 'Melhor Valor' },
+  { id: 1, credits: 1, name: '1 Retrato', description: 'Retrato Digital HD retravium', price: 19, anchor: 39, perUnit: 'R$ 19 por retrato' },
+  { id: 3, credits: 3, name: '3 Retratos', description: 'Pack Família — 3 Retratos HD retravium', price: 29, anchor: 59, perUnit: 'R$ 9,67 por retrato', badge: 'Mais Popular' },
+  { id: 6, credits: 6, name: '6 Retratos', description: 'Pack Memórias — 6 Retratos HD retravium', price: 49, anchor: 99, perUnit: 'R$ 8,17 por retrato', badge: 'Melhor Valor' },
 ];
 
 // Página final — carrossel de exemplos e depoimentos (mesmo formato do RevivaFotos).
@@ -1076,6 +1082,9 @@ export default function Home() {
   const openMold = openStyleId
     ? CATEGORIES.flatMap(c => c.molds.map(m => ({ ...m, categoryTitle: c.title, slots: ((m as any).roles ?? c.roles).length, roles: (m as any).roles ?? c.roles }))).find(m => m.id === openStyleId) || null
     : null;
+
+  // Foto de exemplo do estilo (a mesma do topo do estilo, na cor escolhida) — usada borrada nas telas antes do pagamento
+  const styleExampleImage: string | null = openMold ? (finish === 'color' ? ((openMold as any).colorImage || openMold.image) : openMold.image) : null;
 
   const handleOpenStyle = (moldId: string, category: typeof CATEGORIES[number]) => {
     const roles: string[] = (category.molds.find(m => m.id === moldId) as any)?.roles ?? category.roles;
@@ -1913,7 +1922,7 @@ export default function Home() {
               </p>
 
               <div className="mt-10 flex justify-center">
-                <PortraitPlaceholder className="w-56 sm:w-72 shadow-xl" />
+                <PortraitPlaceholder className="w-56 sm:w-72 shadow-xl" image={styleExampleImage} />
               </div>
 
               <button
@@ -2023,7 +2032,7 @@ export default function Home() {
                       onContextMenu={e => e.preventDefault()}
                     />
                   ) : (
-                    <PortraitPlaceholder label="" />
+                    <PortraitPlaceholder label="" image={styleExampleImage} />
                   )}
                   {/* Marca d'água tiled — só na prévia real (pós-pagamento seria removida) */}
                   {generatedImage && <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
